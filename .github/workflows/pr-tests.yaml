@@ -33,7 +33,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ['3.13', '3.14', '3.15']
+        python-version: ['3.13', '3.14']
         environment-type: ['pixi', 'uv']
         test-type: ['unit-tests', 'smoke-tests', 'bare-package']
         exclude:
@@ -67,7 +67,7 @@ jobs:
         with:
           pixi-version: v0.85.0
           cache: true
-          environments: ${{ matrix.python-version == '3.13' && 'py313' || matrix.python-version == '3.14' && 'py314' || 'py315' }}
+          environments: ${{ matrix.python-version == '3.13' && 'py313' || 'py314' }}
 
       # Setup uv if needed
       - name: Setup uv
@@ -95,7 +95,7 @@ jobs:
       # Run the appropriate test based on matrix variables
       - name: Run unit tests
         if: ${{ matrix.test-type == 'unit-tests' }}
-        run: pixi run -e ${{ matrix.python-version == '3.13' && 'py313' || matrix.python-version == '3.14' && 'py314' || 'py315' }} test
+        run: pixi run -e ${{ matrix.python-version == '3.13' && 'py313' || 'py314' }} test
 
       - name: Run smoke tests (pixi)
         if: ${{ matrix.test-type == 'smoke-tests' && matrix.environment-type == 'pixi' && github.repository_owner == 'ericmjl' }}
