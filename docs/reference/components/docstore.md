@@ -307,13 +307,9 @@ def __init__(
 pip install llamabot[duckdb]
 ```
 
-This extra installs DuckDB plus the `duckdb-core-ext-vss` and `duckdb-core-ext-fts`
-wheels so `LOAD vss` / `LOAD fts` do not download at runtime when the wheel
-version matches DuckDB.
-
-Python 3.10: DuckDB 2.x requires Python 3.11+, so this extra pins DuckDB 1.5.6
-(and matching extension wheels) on Python 3.10. Python 3.11+ gets DuckDB 2.0.1
-and matching wheels. LlamaBot's Python floor stays 3.10.
+This extra installs DuckDB 2.0.1 plus matching `duckdb-core-ext-vss` and
+`duckdb-core-ext-fts` wheels so `LOAD vss` / `LOAD fts` do not download at
+runtime when the wheel version matches DuckDB.
 
 HNSW indexes on a disk-backed database need
 `SET hnsw_enable_experimental_persistence = true`. The store sets that flag

@@ -213,11 +213,11 @@ def test_duckdb_hybrid_keyword_and_semantic(duckdb_store) -> None:
 
 
 def test_duckdb_static_fts_keyword_after_reopen(tmp_path, monkeypatch) -> None:
-    """Static FTS (DuckDB 1.5.6 path) indexes a keyword-only doc appended after reopen.
+    """Static FTS indexes a keyword-only doc appended after reopen.
 
-    CI runs Python 3.12/3.13 with DuckDB 2.x, which can keep FTS incremental.
-    The incremental-create path is disabled so this test always exercises the
-    static index: rebuild after writes, persist, reopen, append, retrieve.
+    DuckDB 2.x can keep FTS incremental via triggers. The incremental-create
+    path is disabled so this test always exercises the static fallback:
+    rebuild after writes, persist, reopen, append, retrieve.
     """
     patch_embedder(monkeypatch)
     monkeypatch.setattr(

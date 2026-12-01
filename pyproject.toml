@@ -165,12 +165,9 @@ rag = [
     "turbovec",
     "sqlite-vec>=0.1.9",
     "sqlean.py",
-    "duckdb==1.5.6; python_version < '3.11'",
-    "duckdb-core-ext-vss==1.5.6; python_version < '3.11'",
-    "duckdb-core-ext-fts==1.5.6; python_version < '3.11'",
-    "duckdb==2.0.1; python_version >= '3.11'",
-    "duckdb-core-ext-vss==2.0.1; python_version >= '3.11'",
-    "duckdb-core-ext-fts==2.0.1; python_version >= '3.11'",
+    "duckdb==2.0.1",
+    "duckdb-core-ext-vss==2.0.1",
+    "duckdb-core-ext-fts==2.0.1",
 ]
 tools = [
     "beautifulsoup4",
@@ -205,12 +202,9 @@ sqlite-vec = [
 ]
 duckdb = [
     "sentence-transformers",
-    "duckdb==1.5.6; python_version < '3.11'",
-    "duckdb-core-ext-vss==1.5.6; python_version < '3.11'",
-    "duckdb-core-ext-fts==1.5.6; python_version < '3.11'",
-    "duckdb==2.0.1; python_version >= '3.11'",
-    "duckdb-core-ext-vss==2.0.1; python_version >= '3.11'",
-    "duckdb-core-ext-fts==2.0.1; python_version >= '3.11'",
+    "duckdb==2.0.1",
+    "duckdb-core-ext-vss==2.0.1",
+    "duckdb-core-ext-fts==2.0.1",
 ]
 
 [dependency-groups]

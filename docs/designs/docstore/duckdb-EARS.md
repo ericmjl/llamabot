@@ -12,7 +12,7 @@
 
 - [x] **DOC-DUCK-010**: The system shall load the DuckDB `vss` and `fts` extensions, preferring pip-installed `duckdb-core-ext-vss` and `duckdb-core-ext-fts` wheels, and falling back to `INSTALL`/`LOAD` if the wheels are absent.
 - [x] **DOC-DUCK-011**: The system shall set `hnsw_enable_experimental_persistence = true` before attaching a disk-backed database so HNSW indexes can be stored in the file.
-- [x] **DOC-DUCK-012**: The optional `duckdb` extra shall pin DuckDB 1.5.x on Python 3.10 and DuckDB 2.x on Python 3.11+, without raising llamabot's `requires-python` floor.
+- [x] **DOC-DUCK-012**: The optional `duckdb` extra shall pin DuckDB 2.x and matching VSS/FTS extension wheels.
 - [x] **DOC-DUCK-013**: The system shall checkpoint after writes and on `close()`, and shall support use as a context manager, because DuckDB WAL recovery for HNSW indexes is experimental.
 
 ## Document store API
