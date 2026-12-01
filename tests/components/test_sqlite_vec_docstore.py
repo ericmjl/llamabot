@@ -10,7 +10,11 @@ pytest.importorskip(
 )
 
 from llamabot.components import docstore as docstore_module
-from llamabot.components.docstore import SQLiteVecDocStore, reciprocal_rank_fusion
+from llamabot.components.docstore import (
+    SQLiteVecDocStore,
+    fts5_match_query,
+    reciprocal_rank_fusion,
+)
 
 
 class FakeEmbedder:
@@ -96,6 +100,14 @@ def sqlite_store(tmp_path, monkeypatch):
     yield store
     store.reset()
     store.close()
+
+
+def test_fts5_match_query_quotes_and_punctuation() -> None:
+    """Quotes and punctuation are stripped; remaining tokens are quoted for MATCH."""
+    assert fts5_match_query('Find "Python" now!') == '"Find" OR "Python" OR "now"'
+    assert fts5_match_query("Python, programming?") == '"Python" OR "programming"'
+    assert fts5_match_query("alphaomega!") == '"alphaomega"'
+    assert fts5_match_query('"" !!!') is None
 
 
 def test_reciprocal_rank_fusion_prefers_consensus() -> None:
@@ -192,6 +204,16 @@ def test_sqlite_vec_persistence(tmp_path, monkeypatch) -> None:
     results = store2.retrieve("Persistent", n_results=2)
     assert len(results) == 2
     store2.close()
+
+
+def test_sqlite_vec_retrieve_quotes_and_punctuation(sqlite_store) -> None:
+    """FTS5 retrieve still finds a keyword when the query has quotes and punctuation."""
+    keyword_doc = "The treaty code is alphaomega and the rest is about baking bread."
+    sqlite_store.append(keyword_doc)
+    quoted = sqlite_store.retrieve('Find "alphaomega" now!', n_results=3)
+    assert any("alphaomega" in doc for doc in quoted)
+    punctuated = sqlite_store.retrieve("alphaomega, please?", n_results=3)
+    assert any("alphaomega" in doc for doc in punctuated)
 
 
 def test_sqlite_vec_hybrid_keyword_and_semantic(sqlite_store) -> None:

@@ -186,6 +186,18 @@ def test_duckdb_persistence(tmp_path, monkeypatch) -> None:
     store2.close()
 
 
+def test_duckdb_retrieve_quotes_and_punctuation(duckdb_store) -> None:
+    """DuckDB FTS retrieve still finds a keyword when the query has quotes and punctuation."""
+    keyword_doc = "The treaty code is alphaomega and the rest is about baking bread."
+    duckdb_store.append(keyword_doc)
+    quoted = duckdb_store.retrieve('Find "alphaomega" now!', n_results=3)
+    assert any("alphaomega" in doc for doc in quoted)
+    punctuated = duckdb_store.retrieve("alphaomega, please?", n_results=3)
+    assert any("alphaomega" in doc for doc in punctuated)
+    keyword_ids = duckdb_store.keyword_ranked_ids('Find "alphaomega" now!', n_results=3)
+    assert keyword_ids
+
+
 def test_duckdb_hybrid_keyword_and_semantic(duckdb_store) -> None:
     """retrieve returns both a BM25 keyword hit and a semantic paraphrase hit."""
     keyword_doc = "The treaty code is alphaomega and the rest is about baking bread."
@@ -198,6 +210,44 @@ def test_duckdb_hybrid_keyword_and_semantic(duckdb_store) -> None:
 
     semantic_hits = duckdb_store.retrieve("dog", n_results=3)
     assert any("Canine" in doc for doc in semantic_hits)
+
+
+def test_duckdb_static_fts_keyword_after_reopen(tmp_path, monkeypatch) -> None:
+    """Static FTS (DuckDB 1.5.6 path) indexes a keyword-only doc appended after reopen.
+
+    CI runs Python 3.12/3.13 with DuckDB 2.x, which can keep FTS incremental.
+    The incremental-create path is disabled so this test always exercises the
+    static index: rebuild after writes, persist, reopen, append, retrieve.
+    """
+    patch_embedder(monkeypatch)
+    monkeypatch.setattr(
+        DuckDBDocStore, "create_incremental_fts_index", lambda self: False
+    )
+    storage = Path(tmp_path)
+    store1 = DuckDBDocStore(table_name="test-static-fts", storage_path=storage)
+    store1.reset()
+    store1.append("Some document about baking bread.")
+    assert store1.fts_incremental is False
+    store1.close()
+
+    store2 = DuckDBDocStore(table_name="test-static-fts", storage_path=storage)
+    assert store2.fts_incremental is False
+    keyword_doc = "The treaty code is alphaomega and the rest is about baking bread."
+    store2.append(keyword_doc)
+    keyword_ids = store2.keyword_ranked_ids("alphaomega", n_results=5)
+    assert keyword_ids
+    hits = store2.retrieve("alphaomega", n_results=5)
+    assert any("alphaomega" in doc for doc in hits)
+    store2.close()
+
+
+def test_duckdb_context_manager_closes(tmp_path, monkeypatch) -> None:
+    """Leaving a with-block checkpoints and closes the DuckDB connection."""
+    patch_embedder(monkeypatch)
+    with DuckDBDocStore(table_name="test-with", storage_path=tmp_path) as store:
+        store.append("Document inside the with block.")
+        assert store.connection is not None
+    assert store.connection is None
 
 
 def test_duckdb_import_error(tmp_path, monkeypatch) -> None:

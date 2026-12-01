@@ -34,7 +34,12 @@ reciprocal rank fusion.
   `INSTALL` + `LOAD` if the wheel is missing or the DuckDB version does not
   match.
 - `SET hnsw_enable_experimental_persistence = true` before ATTACH so HNSW
-  indexes survive reopen.
+  indexes survive reopen. WAL recovery for HNSW is experimental; an unclean
+  shutdown can corrupt the index or lose data. Checkpoint after writes and on
+  `close()`, and use the store as a context manager.
+- FTS: treat the index as incremental only when INSERT triggers exist (DuckDB
+  2.x `incremental=1`). On DuckDB 1.5.6 the index is static; rebuild it after
+  writes so BM25 stays current across close/reopen.
 - Python 3.10: pin DuckDB 1.5.6 and matching extension wheels. Python 3.11+:
   pin DuckDB 2.0.1 and matching wheels. Do not raise llamabot's Python floor.
 
