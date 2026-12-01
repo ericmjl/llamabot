@@ -64,7 +64,7 @@ Identity in the store is `label:name`.
 | entities | list[Entity] | Nodes to upsert |
 | relations | list[Relation] | Edges to upsert |
 
-`append` / `extend` accept `ExtractedGraph` objects. Relation endpoints that are missing from `entities` are created as stubs with label `Entity`.
+`append` / `extend` accept `ExtractedGraph` objects. Relation endpoints that are missing from `entities` and from the store are created as stubs with label `Entity`. An endpoint that already exists is reused and not overwritten. A later fully labeled entity with the same name replaces the stub and inherits its relations. When the same name exists under multiple labels, an extracted entity’s label wins; otherwise a non-stub entity is preferred.
 
 ### RetrievedSubgraph
 
@@ -114,7 +114,9 @@ CREATE REL TABLE IF NOT EXISTS Relation(
 );
 ```
 
-`dim` is `len(embedder("dimension-probe"))`. Vector (`INSTALL VECTOR; LOAD VECTOR`) and FTS (`INSTALL FTS; LOAD FTS`) indexes are created on `Entity.embedding` and `Entity.text`/`name`/`label` when those extensions load. If extension install fails, retrieve ranks embeddings in Python and matches query tokens against `text`.
+`dim` is `len(embedder("dimension-probe"))`. Reopening a store whose on-disk `FLOAT[dim]` does not match the embedder raises `ValueError`.
+
+`INSTALL VECTOR` / `LOAD VECTOR` and `INSTALL FTS` / `LOAD FTS` run on the connection **before** `USE GRAPH`. Native `CREATE_VECTOR_INDEX` / `CREATE_FTS_INDEX` are **not** persisted: Ladybug 0.23.1 keeps those indexes on disk, but after close/reopen `SHOW_INDEXES` reports `extension_loaded=False` even after LOAD, and `MERGE` then fails with “Trying to insert into an index on table Entity but its extension is not loaded.” Retrieve therefore ranks stored embeddings in Python and matches query tokens against `text`, then fuses the two rankings with reciprocal rank fusion. If a same-session index is already loaded (`extension_loaded=True`), retrieve may query it and still fuse vector and FTS lists with RRF instead of truncating FTS hits behind vector hits.
 
 `query(cypher, params=None)` is a Cypher escape hatch on the current graph.
 
@@ -127,7 +129,7 @@ Same interface, in memory, `networkx.MultiDiGraph`. `query` raises `NotImplement
 ## Retrieve
 
 1. Embed the query with the store embedder.
-2. Rank entity nodes by cosine similarity; combine with full-text (Ladybug `QUERY_FTS_INDEX` or token overlap).
+2. Rank entity nodes by cosine similarity and by full-text (Ladybug `QUERY_FTS_INDEX` when that index is loaded, otherwise token overlap); fuse the two ranked lists with reciprocal rank fusion.
 3. Take up to `n_results` seeds.
 4. Expand `hops` neighbors (undirected).
 5. Return `RetrievedSubgraph` for that node set.
