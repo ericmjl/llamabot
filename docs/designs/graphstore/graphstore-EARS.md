@@ -16,7 +16,11 @@
 
 - [x] **GRAPH-STORE-003**: `extend` shall accept a list of `ExtractedGraph` objects and upsert each in order.
 
-- [x] **GRAPH-STORE-004**: `retrieve(query, n_results=10, hops=2)` shall embed the query, select up to `n_results` seed entities by vector similarity combined with full-text, expand `hops` neighbors, and return a `RetrievedSubgraph`.
+- [x] **GRAPH-STORE-004**: `retrieve(query, n_results=10, hops=2)` shall embed the query, select up to `n_results` seed entities by fusing vector similarity ranks with full-text ranks (reciprocal rank fusion), expand `hops` neighbors, and return a `RetrievedSubgraph`.
+
+- [x] **GRAPH-STORE-006**: When a relation endpoint name already exists in the store and is not listed in the same `ExtractedGraph.entities`, `append` shall reuse that node and shall not overwrite its properties.
+
+- [x] **GRAPH-STORE-007**: When a later `ExtractedGraph` includes a fully labeled entity whose name matches an auto-created stub (`label=Entity`), `append` shall move relations onto the labeled entity and remove the stub.
 
 - [x] **GRAPH-STORE-005**: `reset` shall remove stored entities and relations so a subsequent retrieve of a previous query returns an empty subgraph.
 
@@ -32,7 +36,9 @@
 
 - [x] **GRAPH-LB-002**: Importing `LadybugGraphStore` shall not import the `ladybug` package; constructing it without Ladybug installed shall raise `ImportError` that mentions `pip install llamabot[graph]`.
 
-- [x] **GRAPH-LB-003**: Data appended to `LadybugGraphStore` shall be readable after closing the store and constructing a new instance with the same `graph_name` and `storage_path`.
+- [x] **GRAPH-LB-003**: Data appended to `LadybugGraphStore` shall be readable after closing the store and constructing a new instance with the same `graph_name` and `storage_path`. A further `append` on that reopened instance shall persist and be retrievable.
+
+- [x] **GRAPH-LB-006**: Constructing `LadybugGraphStore` on an existing database whose `Entity.embedding` width differs from the embedder shall raise `ValueError` naming both dimensions.
 
 - [x] **GRAPH-LB-004**: `LadybugGraphStore.query` shall execute parameterized Cypher on the named graph and return rows.
 
@@ -53,9 +59,9 @@
 | ID | Tests / code |
 | --- | --- |
 | GRAPH-MODEL-001–002 | `tests/components/test_graphstore.py` |
-| GRAPH-STORE-001–005 | `tests/components/test_graphstore.py` |
+| GRAPH-STORE-001–007 | `tests/components/test_graphstore.py` |
 | GRAPH-NX-001–002 | `tests/components/test_graphstore.py` |
-| GRAPH-LB-001–005 | `tests/components/test_graphstore.py` (Ladybug cases skip if not installed) |
+| GRAPH-LB-001–006 | `tests/components/test_graphstore.py` (Ladybug cases skip if not installed) |
 | GRAPH-EXT-001–002 | `tests/components/test_graphstore.py` |
 | GRAPH-PKG-001 | `pyproject.toml` |
 

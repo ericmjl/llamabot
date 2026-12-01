@@ -16,11 +16,13 @@ from llamabot.components.graphstore.models import (
 )
 from llamabot.components.graphstore.store import (
     AbstractGraphStore,
+    STUB_LABEL,
+    append_extracted_graph,
     default_embedder,
     dump_properties,
     load_properties,
     rank_seed_ids,
-    resolve_entity,
+    reciprocal_rank_fusion,
 )
 
 
@@ -65,8 +67,6 @@ class LadybugGraphStore(AbstractGraphStore):
             embedder if embedder is not None else default_embedder(embedding_model)
         )
         self.embedding_dim = len(self.embedder("dimension-probe"))
-        self.vector_index_ready = False
-        self.fts_index_ready = False
         self.db = lb.Database(str(self.database_path))
         self.conn = lb.Connection(self.db)
         self.ensure_schema()
@@ -77,18 +77,7 @@ class LadybugGraphStore(AbstractGraphStore):
         :param graph: Entities and relations to add.
         """
         self.use_graph()
-        for entity in graph.entities:
-            self.upsert_entity(entity)
-        for relation in graph.relations:
-            source = resolve_entity(
-                relation.source, graph.entities, self.ids_for_name(relation.source)
-            )
-            target = resolve_entity(
-                relation.target, graph.entities, self.ids_for_name(relation.target)
-            )
-            self.upsert_entity(source)
-            self.upsert_entity(target)
-            self.upsert_relation(source.node_id(), relation, target.node_id())
+        append_extracted_graph(self, graph)
 
     def extend(self, graphs: list[ExtractedGraph]) -> None:
         """Upsert several extracted graphs.
@@ -119,8 +108,6 @@ class LadybugGraphStore(AbstractGraphStore):
         graphs = self.graph_names()
         if self.graph_name in graphs:
             self.execute(f"DROP GRAPH `{self.graph_name}`")
-        self.vector_index_ready = False
-        self.fts_index_ready = False
         self.ensure_schema()
 
     def query(
@@ -171,8 +158,29 @@ class LadybugGraphStore(AbstractGraphStore):
         """Switch the connection to this store's subgraph."""
         self.execute(f"USE GRAPH `{self.graph_name}`")
 
+    def load_extensions(self) -> None:
+        """INSTALL/LOAD VECTOR and FTS on this connection before USE GRAPH.
+
+        Ladybug 0.23.1 keeps native HNSW/FTS indexes on disk, but after reopen
+        ``SHOW_INDEXES`` reports ``extension_loaded=False`` even when LOAD
+        succeeds, and MERGE then fails. Extensions are still loaded so a
+        same-session index can be queried when Ladybug marks it loaded.
+        """
+        for extension in ("VECTOR", "FTS"):
+            try:
+                self.execute(f"INSTALL {extension}")
+                self.execute(f"LOAD {extension}")
+            except Exception:
+                continue
+
     def ensure_schema(self) -> None:
-        """Create the ANY graph, Entity/Relation tables, and search indexes."""
+        """Create the ANY graph and Entity/Relation tables.
+
+        Native Ladybug vector/FTS indexes are not created. On Ladybug 0.23.1
+        those indexes survive close/reopen but cannot be used for inserts
+        after LOAD, so retrieve ranks embeddings in Python instead.
+        """
+        self.load_extensions()
         if self.graph_name not in self.graph_names():
             self.execute(f"CREATE GRAPH `{self.graph_name}` ANY")
         self.use_graph()
@@ -197,59 +205,62 @@ class LadybugGraphStore(AbstractGraphStore):
             )
             """
         )
-        self.ensure_indexes()
+        self.ensure_embedding_dim()
 
-    def existing_index_names(self) -> set[str]:
-        """Return index names currently registered on the graph.
+    def stored_embedding_dim(self) -> int | None:
+        """Return the Entity.embedding array width stored on disk.
 
-        :return: Index name set (empty if SHOW_INDEXES is unavailable).
+        :return: Dimension, or ``None`` if the column is missing.
         """
         try:
-            rows = self.execute("CALL SHOW_INDEXES() RETURN *")
+            rows = self.execute("CALL TABLE_INFO('Entity') RETURN *")
         except Exception:
-            return set()
-        names: set[str] = set()
+            return None
         for row in rows:
-            name = row.get("index_name") or row.get("index name")
-            if name:
-                names.add(name)
-        return names
+            if row.get("name") != "embedding":
+                continue
+            type_str = str(row.get("type") or "")
+            if type_str.startswith("FLOAT[") and type_str.endswith("]"):
+                inner = type_str[len("FLOAT[") : -1]
+                try:
+                    return int(inner)
+                except ValueError:
+                    return None
+        return None
 
-    def ensure_indexes(self) -> None:
-        """Load vector/FTS extensions and create indexes when missing."""
+    def ensure_embedding_dim(self) -> None:
+        """Raise if the on-disk embedding width does not match the embedder."""
+        stored = self.stored_embedding_dim()
+        if stored is None:
+            return
+        if stored != self.embedding_dim:
+            raise ValueError(
+                f"LadybugGraphStore embedding dimension is {stored}, "
+                f"but the embedder returned {self.embedding_dim}. "
+                "Reopen with the same embedder or call reset()."
+            )
+
+    def index_rows(self) -> list[dict[str, Any]]:
+        """Return SHOW_INDEXES rows, or an empty list if unavailable.
+
+        :return: Index catalog rows.
+        """
         try:
-            self.execute("INSTALL VECTOR")
-            self.execute("LOAD VECTOR")
+            return self.execute("CALL SHOW_INDEXES() RETURN *")
         except Exception:
-            self.vector_index_ready = False
-        else:
-            names = self.existing_index_names()
-            try:
-                if "entity_vec" not in names:
-                    self.execute(
-                        "CALL CREATE_VECTOR_INDEX('Entity', 'entity_vec', "
-                        "'embedding', metric := 'cosine')"
-                    )
-                self.vector_index_ready = True
-            except Exception:
-                self.vector_index_ready = False
-        try:
-            self.execute("INSTALL FTS")
-            self.execute("LOAD FTS")
-        except Exception:
-            self.fts_index_ready = False
-        else:
-            names = self.existing_index_names()
-            try:
-                if "entity_fts" not in names:
-                    self.execute(
-                        "CALL CREATE_FTS_INDEX("
-                        "'Entity', 'entity_fts', ['text', 'name', 'label']"
-                        ")"
-                    )
-                self.fts_index_ready = True
-            except Exception:
-                self.fts_index_ready = False
+            return []
+
+    def native_index_loaded(self, index_name: str) -> bool:
+        """Return whether a named index is present and its extension is loaded.
+
+        :param index_name: Index name, for example ``entity_vec``.
+        :return: True when Ladybug reports the extension loaded for that index.
+        """
+        for row in self.index_rows():
+            name = row.get("index_name") or row.get("index name")
+            if name == index_name:
+                return bool(row.get("extension_loaded"))
+        return False
 
     def upsert_entity(self, entity: Entity) -> None:
         """Insert or replace one entity node.
@@ -305,11 +316,73 @@ class LadybugGraphStore(AbstractGraphStore):
         :param name: Entity name.
         :return: Matching node ids.
         """
+        return [entity.node_id() for entity in self.entities_for_name(name)]
+
+    def entities_for_name(self, name: str) -> list[Entity]:
+        """Return stored entities whose name matches.
+
+        :param name: Entity name.
+        :return: Matching entities, including properties.
+        """
         rows = self.execute(
-            "MATCH (e:Entity {name: $name}) RETURN e.id AS id",
+            """
+            MATCH (e:Entity {name: $name})
+            RETURN e.name AS name, e.label AS label, e.properties AS properties
+            """,
             {"name": name},
         )
-        return [row["id"] for row in rows]
+        return [
+            Entity(
+                name=row["name"],
+                label=row["label"],
+                properties=load_properties(row["properties"]),
+            )
+            for row in rows
+        ]
+
+    def replace_stub_entity(self, entity: Entity) -> None:
+        """Move relations off an auto-created stub onto a labeled entity.
+
+        :param entity: Fully labeled entity that should replace ``Entity:name``.
+        """
+        if entity.label == STUB_LABEL:
+            return
+        stub_id = f"{STUB_LABEL}:{entity.name}"
+        keep_id = entity.node_id()
+        if stub_id == keep_id:
+            return
+        existing = self.execute(
+            "MATCH (e:Entity {id: $id}) RETURN e.id AS id",
+            {"id": stub_id},
+        )
+        if not existing:
+            return
+        self.execute(
+            """
+            MATCH (stub:Entity {id: $stub_id})
+            MATCH (keep:Entity {id: $keep_id})
+            MATCH (stub)-[r:Relation]->(t)
+            MERGE (keep)-[r2:Relation {relation: r.relation}]->(t)
+            SET r2.properties = r.properties
+            DELETE r
+            """,
+            {"stub_id": stub_id, "keep_id": keep_id},
+        )
+        self.execute(
+            """
+            MATCH (stub:Entity {id: $stub_id})
+            MATCH (keep:Entity {id: $keep_id})
+            MATCH (s)-[r:Relation]->(stub)
+            MERGE (s)-[r2:Relation {relation: r.relation}]->(keep)
+            SET r2.properties = r.properties
+            DELETE r
+            """,
+            {"stub_id": stub_id, "keep_id": keep_id},
+        )
+        self.execute(
+            "MATCH (stub:Entity {id: $stub_id}) DELETE stub",
+            {"stub_id": stub_id},
+        )
 
     def all_records(self) -> list[tuple[str, list[float], str]]:
         """Return all entity ids, embeddings, and search text.
@@ -336,8 +409,9 @@ class LadybugGraphStore(AbstractGraphStore):
         :param n_results: Maximum number of seeds.
         :return: Seed ids, best first.
         """
-        ids: list[str] = []
-        if self.vector_index_ready:
+        vector_ids: list[str] = []
+        fts_ids: list[str] = []
+        if self.native_index_loaded("entity_vec"):
             try:
                 rows = self.execute(
                     """
@@ -347,10 +421,10 @@ class LadybugGraphStore(AbstractGraphStore):
                     """,
                     {"query_vector": query_vector, "k": n_results},
                 )
-                ids.extend(row["id"] for row in rows if row.get("id"))
+                vector_ids = [row["id"] for row in rows if row.get("id")]
             except Exception:
-                self.vector_index_ready = False
-        if self.fts_index_ready:
+                vector_ids = []
+        if self.native_index_loaded("entity_fts"):
             try:
                 rows = self.execute(
                     """
@@ -360,16 +434,12 @@ class LadybugGraphStore(AbstractGraphStore):
                     """,
                     {"query": query, "k": n_results},
                 )
-                for row in rows:
-                    entity_id = row.get("id")
-                    if entity_id and entity_id not in ids:
-                        ids.append(entity_id)
+                fts_ids = [row["id"] for row in rows if row.get("id")]
             except Exception:
-                self.fts_index_ready = False
-        if not ids:
-            ids = rank_seed_ids(self.all_records(), query, query_vector, n_results)
-            return ids
-        return ids[:n_results]
+                fts_ids = []
+        if vector_ids or fts_ids:
+            return reciprocal_rank_fusion([vector_ids, fts_ids], n_results=n_results)
+        return rank_seed_ids(self.all_records(), query, query_vector, n_results)
 
     def expand_ids(self, seed_ids: list[str], hops: int) -> list[str]:
         """Expand seed ids by an undirected hop radius.

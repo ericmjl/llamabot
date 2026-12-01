@@ -65,19 +65,84 @@ class AbstractGraphStore:
         raise NotImplementedError()
 
 
+STUB_LABEL = "Entity"
+
+
 def cosine_similarity(left: list[float], right: list[float]) -> float:
     """Return cosine similarity of two vectors.
 
     :param left: First vector.
     :param right: Second vector.
     :return: Similarity in ``[-1, 1]``, or ``0.0`` when a vector has zero norm.
+    :raises ValueError: If the vectors have different lengths.
     """
-    dot = sum(a * b for a, b in zip(left, right, strict=False))
+    if len(left) != len(right):
+        raise ValueError(f"Embedding dimensions differ: {len(left)} vs {len(right)}.")
+    dot = sum(a * b for a, b in zip(left, right, strict=True))
     left_norm = sum(a * a for a in left) ** 0.5
     right_norm = sum(b * b for b in right) ** 0.5
     if left_norm == 0.0 or right_norm == 0.0:
         return 0.0
     return dot / (left_norm * right_norm)
+
+
+def reciprocal_rank_fusion(
+    rankings: list[list[str]],
+    n_results: int,
+    rank_constant: int = 60,
+) -> list[str]:
+    """Fuse ranked id lists with reciprocal rank fusion.
+
+    :param rankings: Ranked id lists, best first, one per retriever.
+    :param n_results: Maximum number of ids to return.
+    :param rank_constant: RRF ``k``; typical value is 60.
+    :return: Fused ids, best first.
+    """
+    scores: dict[str, float] = {}
+    for ranking in rankings:
+        for rank, item in enumerate(ranking, start=1):
+            scores[item] = scores.get(item, 0.0) + 1.0 / (rank_constant + rank)
+    ordered = sorted(scores, key=lambda item: (-scores[item], item))
+    return ordered[:n_results]
+
+
+def vector_rank_ids(
+    records: list[tuple[str, list[float], str]],
+    query_vector: list[float],
+) -> list[str]:
+    """Rank entity ids by cosine similarity to ``query_vector``.
+
+    :param records: Tuples of ``(entity_id, embedding, search_text)``.
+    :param query_vector: Embedding of the query.
+    :return: Entity ids, nearest first.
+    """
+    scored = [
+        (cosine_similarity(query_vector, embedding), entity_id)
+        for entity_id, embedding, _search_text in records
+    ]
+    scored.sort(key=lambda item: item[0], reverse=True)
+    return [entity_id for _, entity_id in scored]
+
+
+def full_text_rank_ids(
+    records: list[tuple[str, list[float], str]],
+    query: str,
+) -> list[str]:
+    """Rank entity ids by query-token overlap with search text.
+
+    :param records: Tuples of ``(entity_id, embedding, search_text)``.
+    :param query: Original query string.
+    :return: Entity ids with at least one overlapping token, best first.
+    """
+    query_tokens = [token for token in query.lower().split() if token]
+    scored: list[tuple[float, str]] = []
+    for entity_id, _embedding, search_text in records:
+        text_lower = search_text.lower()
+        overlap = sum(1 for token in query_tokens if token in text_lower)
+        if overlap:
+            scored.append((overlap / max(len(query_tokens), 1), entity_id))
+    scored.sort(key=lambda item: item[0], reverse=True)
+    return [entity_id for _, entity_id in scored]
 
 
 def rank_seed_ids(
@@ -86,7 +151,7 @@ def rank_seed_ids(
     query_vector: list[float],
     n_results: int,
 ) -> list[str]:
-    """Rank entity ids by vector similarity combined with token overlap.
+    """Rank entity ids by fusing vector similarity with full-text overlap.
 
     :param records: Tuples of ``(entity_id, embedding, search_text)``.
     :param query: Original query string.
@@ -94,16 +159,13 @@ def rank_seed_ids(
     :param n_results: Maximum number of ids to return.
     :return: Seed entity ids, best first.
     """
-    query_tokens = [token for token in query.lower().split() if token]
-    scored: list[tuple[float, str]] = []
-    for entity_id, embedding, search_text in records:
-        vector_score = cosine_similarity(query_vector, embedding)
-        text_lower = search_text.lower()
-        overlap = sum(1 for token in query_tokens if token in text_lower)
-        full_text_score = overlap / max(len(query_tokens), 1)
-        scored.append((vector_score + 0.15 * full_text_score, entity_id))
-    scored.sort(key=lambda item: item[0], reverse=True)
-    return [entity_id for _, entity_id in scored[:n_results]]
+    return reciprocal_rank_fusion(
+        [
+            vector_rank_ids(records, query_vector),
+            full_text_rank_ids(records, query),
+        ],
+        n_results=n_results,
+    )
 
 
 def dump_properties(properties: dict[str, Any]) -> str:
@@ -131,26 +193,55 @@ def load_properties(raw: str | dict[str, Any] | None) -> dict[str, Any]:
     return {}
 
 
-def resolve_entity(
-    name: str, extracted: list[Entity], existing_ids_for_name: list[str]
-) -> Entity:
-    """Resolve a relation endpoint name to an entity, creating a stub if needed.
+def resolve_endpoint(
+    name: str, extracted: list[Entity], existing: list[Entity]
+) -> tuple[Entity, bool]:
+    """Resolve a relation endpoint without wiping stored properties.
+
+    Extracted entities win when the same name is present in this graph, so a
+    later fully-labeled node can replace an auto-created stub. When the name
+    already exists in the store and is not in ``extracted``, reuse that node
+    and do not write. Multiple labels for the same name prefer a non-stub
+    entity; ties use a stable ``label:name`` order.
 
     :param name: Entity name from a relation.
     :param extracted: Entities in the same ``ExtractedGraph``.
-    :param existing_ids_for_name: Store ids already known for this name.
-    :return: Entity to upsert as the endpoint.
+    :param existing: Entities already stored under this name.
+    :return: Endpoint entity and whether it should be written.
     """
-    matches = [entity for entity in extracted if entity.name == name]
-    if matches:
-        return matches[0]
-    if existing_ids_for_name:
-        stored_id = existing_ids_for_name[0]
-        label, _, stored_name = stored_id.partition(":")
-        if stored_name:
-            return Entity(name=stored_name, label=label or "Entity")
-        return Entity(name=name, label="Entity")
-    return Entity(name=name, label="Entity")
+    extracted_matches = [entity for entity in extracted if entity.name == name]
+    if extracted_matches:
+        return extracted_matches[0], True
+    if not existing:
+        return Entity(name=name, label=STUB_LABEL), True
+    labeled = [entity for entity in existing if entity.label != STUB_LABEL]
+    candidates = labeled if labeled else existing
+    candidates = sorted(candidates, key=lambda entity: entity.node_id())
+    return candidates[0], False
+
+
+def append_extracted_graph(store: Any, graph: ExtractedGraph) -> None:
+    """Upsert an extracted graph onto a store that implements entity helpers.
+
+    :param store: Graph store with ``upsert_entity``, ``upsert_relation``,
+        ``entities_for_name``, and ``replace_stub_entity``.
+    :param graph: Entities and relations to add.
+    """
+    for entity in graph.entities:
+        store.upsert_entity(entity)
+        store.replace_stub_entity(entity)
+    for relation in graph.relations:
+        source, write_source = resolve_endpoint(
+            relation.source, graph.entities, store.entities_for_name(relation.source)
+        )
+        target, write_target = resolve_endpoint(
+            relation.target, graph.entities, store.entities_for_name(relation.target)
+        )
+        if write_source:
+            store.upsert_entity(source)
+        if write_target:
+            store.upsert_entity(target)
+        store.upsert_relation(source.node_id(), relation, target.node_id())
 
 
 def default_embedder(

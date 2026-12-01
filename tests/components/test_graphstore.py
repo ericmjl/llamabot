@@ -19,6 +19,26 @@ from llamabot.components.graphstore import (
     extract_graph,
     format_subgraph,
 )
+from llamabot.components.graphstore.store import (
+    cosine_similarity,
+    reciprocal_rank_fusion,
+    resolve_endpoint,
+)
+
+
+def split_hybrid_embedder(text: str) -> list[float]:
+    """Return embeddings that diverge from token overlap.
+
+    ``vector-magnet`` / ``semantic`` map to ``[1, 0]``; everything else maps
+    to ``[0, 1]``. Used to test hybrid fusion of vector and full-text ranks.
+
+    :param text: Input text.
+    :return: Two-dimensional embedding.
+    """
+    lowered = text.lower()
+    if "vector-magnet" in lowered or "semantic" in lowered:
+        return [1.0, 0.0]
+    return [0.0, 1.0]
 
 
 def token_embedder(text: str, dim: int = 32) -> list[float]:
@@ -289,6 +309,73 @@ def test_ladybug_persists_across_reopen(tmp_path: Path):
     reopened.close()
 
 
+def test_ladybug_append_after_reopen(tmp_path: Path):
+    """A new entity appended after close/reopen is retrievable by keyword and vector."""
+    pytest.importorskip(
+        "ladybug",
+        reason="ladybug is not installed; install with `pip install llamabot[graph]`",
+    )
+    store = LadybugGraphStore(
+        graph_name="reopen_write_kg",
+        storage_path=tmp_path,
+        embedder=token_embedder,
+    )
+    store.append(person_graph())
+    store.close()
+
+    reopened = LadybugGraphStore(
+        graph_name="reopen_write_kg",
+        storage_path=tmp_path,
+        embedder=token_embedder,
+    )
+    reopened.append(
+        ExtractedGraph(
+            entities=[
+                Entity(
+                    name="Dana",
+                    label="Person",
+                    properties={"role": "editor"},
+                )
+            ],
+            relations=[],
+        )
+    )
+    by_keyword = reopened.retrieve("Dana", n_results=1, hops=0)
+    assert by_keyword.entities[0].name == "Dana"
+    by_vector = reopened.retrieve("editor", n_results=3, hops=0)
+    names = {entity.name for entity in by_vector.entities}
+    assert "Dana" in names
+    reopened.close()
+
+
+def test_ladybug_reopen_rejects_embedding_dimension_mismatch(tmp_path: Path):
+    """Reopening with a different embedding width raises a clear error."""
+    pytest.importorskip(
+        "ladybug",
+        reason="ladybug is not installed; install with `pip install llamabot[graph]`",
+    )
+
+    def embed32(text: str) -> list[float]:
+        return token_embedder(text, dim=32)
+
+    def embed8(text: str) -> list[float]:
+        return token_embedder(text, dim=8)
+
+    store = LadybugGraphStore(
+        graph_name="dim_kg",
+        storage_path=tmp_path,
+        embedder=embed32,
+    )
+    store.append(person_graph())
+    store.close()
+    with pytest.raises(ValueError, match="embedding dimension is 32"):
+        LadybugGraphStore(
+            graph_name="dim_kg",
+            storage_path=tmp_path,
+            embedder=embed8,
+        )
+
+
 def test_ladybug_missing_install_message(mocker):
     """Constructing LadybugGraphStore without ladybug explains the extra."""
     import builtins
@@ -377,3 +464,214 @@ def test_knowledge_graph_bot_uses_structuredbot(mocker):
     assert kwargs["pydantic_model"] is ExtractedGraph
     assert kwargs["model_name"] == "ollama_chat/gemma2:2b"
     assert kwargs["stream_target"] == "none"
+
+
+def test_relation_endpoint_does_not_wipe_existing_properties(graph_store):
+    """Appending only Alice-KNOWS-Eve keeps Alice's stored properties."""
+    graph_store.append(
+        ExtractedGraph(
+            entities=[
+                Entity(
+                    name="Alice",
+                    label="Person",
+                    properties={"role": "researcher"},
+                )
+            ],
+            relations=[],
+        )
+    )
+    graph_store.append(
+        ExtractedGraph(
+            entities=[],
+            relations=[Relation(source="Alice", relation="KNOWS", target="Eve")],
+        )
+    )
+    result = graph_store.retrieve("Alice", n_results=1, hops=1)
+    alices = [entity for entity in result.entities if entity.name == "Alice"]
+    assert len(alices) == 1
+    assert alices[0].label == "Person"
+    assert alices[0].properties.get("role") == "researcher"
+    names = {entity.name for entity in result.entities}
+    assert "Eve" in names
+
+
+def test_labeled_entity_replaces_auto_stub(graph_store):
+    """A later fully-labeled Eve replaces the auto-created Entity stub."""
+    graph_store.append(
+        ExtractedGraph(
+            entities=[Entity(name="Alice", label="Person")],
+            relations=[Relation(source="Alice", relation="KNOWS", target="Eve")],
+        )
+    )
+    graph_store.append(
+        ExtractedGraph(
+            entities=[
+                Entity(
+                    name="Eve",
+                    label="Person",
+                    properties={"role": "editor"},
+                )
+            ],
+            relations=[],
+        )
+    )
+    result = graph_store.retrieve("Eve", n_results=5, hops=1)
+    eves = [entity for entity in result.entities if entity.name == "Eve"]
+    assert len(eves) == 1
+    assert eves[0].label == "Person"
+    assert eves[0].properties.get("role") == "editor"
+    assert any(
+        rel.source == "Alice" and rel.target == "Eve" for rel in result.relations
+    )
+
+
+def test_shared_name_relation_does_not_wipe_either_label(graph_store):
+    """A nameless Alice endpoint does not overwrite Person or Organization Alice."""
+    graph_store.append(
+        ExtractedGraph(
+            entities=[
+                Entity(
+                    name="Alice",
+                    label="Person",
+                    properties={"role": "researcher"},
+                ),
+                Entity(
+                    name="Alice",
+                    label="Organization",
+                    properties={"kind": "lab"},
+                ),
+            ],
+            relations=[],
+        )
+    )
+    graph_store.append(
+        ExtractedGraph(
+            entities=[],
+            relations=[Relation(source="Alice", relation="KNOWS", target="Eve")],
+        )
+    )
+    person = graph_store.retrieve("researcher", n_results=5, hops=0)
+    persons = [
+        entity
+        for entity in person.entities
+        if entity.name == "Alice" and entity.label == "Person"
+    ]
+    assert persons[0].properties.get("role") == "researcher"
+    org = graph_store.retrieve("lab", n_results=5, hops=0)
+    orgs = [
+        entity
+        for entity in org.entities
+        if entity.name == "Alice" and entity.label == "Organization"
+    ]
+    assert orgs[0].properties.get("kind") == "lab"
+
+
+def test_endpoint_uses_extracted_label_when_name_is_shared(graph_store):
+    """A relation to Alice matches the extracted Person, not Organization."""
+    graph_store.append(
+        ExtractedGraph(
+            entities=[
+                Entity(
+                    name="Alice",
+                    label="Person",
+                    properties={"role": "researcher"},
+                ),
+                Entity(
+                    name="Alice",
+                    label="Organization",
+                    properties={"kind": "lab"},
+                ),
+            ],
+            relations=[],
+        )
+    )
+    graph_store.append(
+        ExtractedGraph(
+            entities=[Entity(name="Alice", label="Person")],
+            relations=[Relation(source="Alice", relation="KNOWS", target="Bob")],
+        )
+    )
+    neighborhood = graph_store.retrieve("Bob", n_results=1, hops=1)
+    names = {entity.name for entity in neighborhood.entities}
+    assert "Alice" in names
+    org = graph_store.retrieve("lab", n_results=5, hops=0)
+    orgs = [
+        entity
+        for entity in org.entities
+        if entity.name == "Alice" and entity.label == "Organization"
+    ]
+    assert orgs
+    assert orgs[0].properties.get("kind") == "lab"
+
+
+def test_resolve_endpoint_reuses_existing_without_write():
+    """Existing endpoints are returned as-is and must not be rewritten."""
+    alice = Entity(name="Alice", label="Person", properties={"role": "researcher"})
+    entity, should_write = resolve_endpoint("Alice", extracted=[], existing=[alice])
+    assert should_write is False
+    assert entity.properties.get("role") == "researcher"
+    stub, write_stub = resolve_endpoint("Eve", extracted=[], existing=[])
+    assert write_stub is True
+    assert stub.label == "Entity"
+
+
+def test_reciprocal_rank_fusion_keeps_full_text_hits():
+    """RRF keeps an FTS-only hit instead of truncating behind vector ranks."""
+    vector_ids = ["VecNode", "Other"]
+    fts_ids = ["KeywordHit"]
+    fused = reciprocal_rank_fusion([vector_ids, fts_ids], n_results=2)
+    assert "VecNode" in fused
+    assert "KeywordHit" in fused
+
+
+def hybrid_graph() -> ExtractedGraph:
+    """Return one vector-only node and one keyword-only node.
+
+    :return: Extracted graph for hybrid retrieval tests.
+    """
+    return ExtractedGraph(
+        entities=[
+            Entity(
+                name="VecNode",
+                label="Thing",
+                properties={"note": "vector-magnet"},
+            ),
+            Entity(name="KeywordHit", label="Thing"),
+        ],
+        relations=[],
+    )
+
+
+def test_retrieve_fuses_vector_and_full_text_networkx():
+    """NetworkX retrieve returns both a vector seed and a keyword-only seed."""
+    store = NetworkXGraphStore(embedder=split_hybrid_embedder)
+    store.append(hybrid_graph())
+    result = store.retrieve("semantic KeywordHit", n_results=2, hops=0)
+    names = {entity.name for entity in result.entities}
+    assert names == {"VecNode", "KeywordHit"}
+
+
+def test_retrieve_fuses_vector_and_full_text_ladybug(tmp_path: Path):
+    """Ladybug retrieve returns both a vector seed and a keyword-only seed."""
+    pytest.importorskip(
+        "ladybug",
+        reason="ladybug is not installed; install with `pip install llamabot[graph]`",
+    )
+    store = LadybugGraphStore(
+        graph_name="hybrid_kg",
+        storage_path=tmp_path,
+        embedder=split_hybrid_embedder,
+    )
+    try:
+        store.append(hybrid_graph())
+        result = store.retrieve("semantic KeywordHit", n_results=2, hops=0)
+        names = {entity.name for entity in result.entities}
+        assert names == {"VecNode", "KeywordHit"}
+    finally:
+        store.close()
+
+
+def test_cosine_similarity_rejects_dimension_mismatch():
+    """Cosine similarity raises when vector widths differ."""
+    with pytest.raises(ValueError, match="Embedding dimensions differ"):
+        cosine_similarity([1.0, 0.0], [1.0])

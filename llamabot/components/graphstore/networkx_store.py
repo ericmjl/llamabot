@@ -13,9 +13,10 @@ from llamabot.components.graphstore.models import (
 )
 from llamabot.components.graphstore.store import (
     AbstractGraphStore,
+    STUB_LABEL,
+    append_extracted_graph,
     default_embedder,
     rank_seed_ids,
-    resolve_entity,
 )
 
 
@@ -53,18 +54,7 @@ class NetworkXGraphStore(AbstractGraphStore):
 
         :param graph: Entities and relations to add.
         """
-        for entity in graph.entities:
-            self.upsert_entity(entity)
-        for relation in graph.relations:
-            source = resolve_entity(
-                relation.source, graph.entities, self.ids_for_name(relation.source)
-            )
-            target = resolve_entity(
-                relation.target, graph.entities, self.ids_for_name(relation.target)
-            )
-            self.upsert_entity(source)
-            self.upsert_entity(target)
-            self.upsert_relation(source.node_id(), relation, target.node_id())
+        append_extracted_graph(self, graph)
 
     def extend(self, graphs: list[ExtractedGraph]) -> None:
         """Upsert several extracted graphs.
@@ -155,11 +145,53 @@ class NetworkXGraphStore(AbstractGraphStore):
         :param name: Entity name.
         :return: Matching node ids.
         """
-        return [
-            node_id
-            for node_id, data in self.graph.nodes(data=True)
-            if data.get("name") == name
-        ]
+        return [entity.node_id() for entity in self.entities_for_name(name)]
+
+    def entities_for_name(self, name: str) -> list[Entity]:
+        """Return stored entities whose name matches.
+
+        :param name: Entity name.
+        :return: Matching entities, including properties.
+        """
+        entities = []
+        for _node_id, data in self.graph.nodes(data=True):
+            if data.get("name") != name:
+                continue
+            entities.append(
+                Entity(
+                    name=data["name"],
+                    label=data["label"],
+                    properties=dict(data.get("properties") or {}),
+                )
+            )
+        return entities
+
+    def replace_stub_entity(self, entity: Entity) -> None:
+        """Move relations off an auto-created stub onto a labeled entity.
+
+        :param entity: Fully labeled entity that should replace ``Entity:name``.
+        """
+        if entity.label == STUB_LABEL:
+            return
+        stub_id = f"{STUB_LABEL}:{entity.name}"
+        keep_id = entity.node_id()
+        if stub_id == keep_id or stub_id not in self.graph:
+            return
+        for _src, target, data in list(self.graph.out_edges(stub_id, data=True)):
+            self.graph.add_edge(
+                keep_id,
+                target,
+                relation=data.get("relation"),
+                properties=dict(data.get("properties") or {}),
+            )
+        for source, _tgt, data in list(self.graph.in_edges(stub_id, data=True)):
+            self.graph.add_edge(
+                source,
+                keep_id,
+                relation=data.get("relation"),
+                properties=dict(data.get("properties") or {}),
+            )
+        self.graph.remove_node(stub_id)
 
     def expand_ids(self, seed_ids: list[str], hops: int) -> list[str]:
         """Expand seed ids by an undirected hop radius.
