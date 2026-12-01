@@ -154,6 +154,30 @@ def test_docstore_symbols():
     assert TurboVecDocStore is not None
 
 
+def test_graphstore_symbols():
+    from llamabot import (
+        AbstractGraphStore,
+        Entity,
+        ExtractedGraph,
+        KnowledgeGraphBot,
+        LadybugGraphStore,
+        NetworkXGraphStore,
+        Relation,
+        RetrievedSubgraph,
+        extract_graph,
+    )
+
+    assert AbstractGraphStore is not None
+    assert Entity is not None
+    assert ExtractedGraph is not None
+    assert KnowledgeGraphBot is not None
+    assert LadybugGraphStore is not None
+    assert NetworkXGraphStore is not None
+    assert Relation is not None
+    assert RetrievedSubgraph is not None
+    assert callable(extract_graph)
+
+
 def test_set_debug_mode():
     from llamabot import set_debug_mode
 

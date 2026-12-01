@@ -1,0 +1,441 @@
+"""LadybugDB implementation of :class:`AbstractGraphStore`."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import slugify
+
+from llamabot.components.graphstore.models import (
+    Entity,
+    ExtractedGraph,
+    Relation,
+    RetrievedSubgraph,
+)
+from llamabot.components.graphstore.store import (
+    AbstractGraphStore,
+    default_embedder,
+    dump_properties,
+    load_properties,
+    rank_seed_ids,
+    resolve_entity,
+)
+
+
+class LadybugGraphStore(AbstractGraphStore):
+    """On-disk graph store backed by embedded LadybugDB.
+
+    Uses an open-type subgraph (``CREATE GRAPH name ANY``) plus a typed
+    ``Entity`` node table and ``Relation`` rel table so extracted labels need
+    no extra DDL while vector search still has a ``FLOAT[n]`` column.
+
+    :param graph_name: Named subgraph inside the Ladybug database file.
+    :param storage_path: Directory that holds ``graphs.lbdb``.
+    :param embedding_model: Sentence-transformers model for the default embedder.
+    :param embedder: Optional embedding function. Tests should pass a fake.
+    """
+
+    def __init__(
+        self,
+        graph_name: str,
+        storage_path: Path = Path.home() / ".llamabot" / "ladybug",
+        embedding_model: str = "minishlab/potion-base-8M",
+        embedder: Callable[[str], list[float]] | None = None,
+    ):
+        try:
+            import ladybug as lb
+        except ImportError as exc:
+            raise ImportError(
+                "LadybugDB is required for LadybugGraphStore. "
+                "Please `pip install llamabot[graph]` "
+                "(Ladybug wheels require Python 3.11+)."
+            ) from exc
+
+        self.lb = lb
+        self.graph_name = slugify.slugify(graph_name, separator="_")
+        if not self.graph_name:
+            raise ValueError("graph_name must contain at least one letter or digit.")
+        self.storage_path = Path(storage_path)
+        self.storage_path.mkdir(parents=True, exist_ok=True)
+        self.database_path = self.storage_path / "graphs.lbdb"
+        self.embedding_model = embedding_model
+        self.embedder = (
+            embedder if embedder is not None else default_embedder(embedding_model)
+        )
+        self.embedding_dim = len(self.embedder("dimension-probe"))
+        self.vector_index_ready = False
+        self.fts_index_ready = False
+        self.db = lb.Database(str(self.database_path))
+        self.conn = lb.Connection(self.db)
+        self.ensure_schema()
+
+    def append(self, graph: ExtractedGraph) -> None:
+        """Upsert one extracted graph.
+
+        :param graph: Entities and relations to add.
+        """
+        self.use_graph()
+        for entity in graph.entities:
+            self.upsert_entity(entity)
+        for relation in graph.relations:
+            source = resolve_entity(
+                relation.source, graph.entities, self.ids_for_name(relation.source)
+            )
+            target = resolve_entity(
+                relation.target, graph.entities, self.ids_for_name(relation.target)
+            )
+            self.upsert_entity(source)
+            self.upsert_entity(target)
+            self.upsert_relation(source.node_id(), relation, target.node_id())
+
+    def extend(self, graphs: list[ExtractedGraph]) -> None:
+        """Upsert several extracted graphs.
+
+        :param graphs: Extracted graphs to add, in order.
+        """
+        for graph in graphs:
+            self.append(graph)
+
+    def retrieve(
+        self, query: str, n_results: int = 10, hops: int = 2
+    ) -> RetrievedSubgraph:
+        """Retrieve a neighborhood around entities matching ``query``.
+
+        :param query: Natural-language or keyword query.
+        :param n_results: Maximum number of seed entities.
+        :param hops: Undirected expansion radius from each seed.
+        :return: Subgraph of seeds plus neighbors.
+        """
+        self.use_graph()
+        query_vector = self.embedder(query)
+        seed_ids = self.seed_ids(query, query_vector, n_results)
+        neighbor_ids = self.expand_ids(seed_ids, hops)
+        return self.subgraph_for_ids(neighbor_ids)
+
+    def reset(self) -> None:
+        """Drop the named graph and recreate an empty schema."""
+        graphs = self.graph_names()
+        if self.graph_name in graphs:
+            self.execute(f"DROP GRAPH `{self.graph_name}`")
+        self.vector_index_ready = False
+        self.fts_index_ready = False
+        self.ensure_schema()
+
+    def query(
+        self, cypher: str, params: dict[str, Any] | None = None
+    ) -> list[dict[str, Any]]:
+        """Execute parameterized Cypher on the named graph.
+
+        :param cypher: Cypher statement.
+        :param params: Optional query parameters.
+        :return: Rows as dictionaries.
+        """
+        self.use_graph()
+        return self.execute(cypher, params)
+
+    def close(self) -> None:
+        """Close the Ladybug connection and database."""
+        self.conn.close()
+        self.db.close()
+
+    def execute(
+        self, cypher: str, params: dict[str, Any] | None = None
+    ) -> list[dict[str, Any]]:
+        """Run Cypher and return dictionary rows.
+
+        :param cypher: Cypher statement.
+        :param params: Optional query parameters.
+        :return: Rows as dictionaries. Empty when the statement returns no rows.
+        """
+        result = self.conn.execute(cypher, params)
+        if result is None:
+            return []
+        if isinstance(result, list):
+            rows: list[dict[str, Any]] = []
+            for part in result:
+                rows.extend(part.rows_as_dict().get_all())
+            return rows
+        return result.rows_as_dict().get_all()
+
+    def graph_names(self) -> set[str]:
+        """Return subgraph names in the database file.
+
+        :return: Graph names.
+        """
+        rows = self.execute("CALL SHOW_GRAPHS() RETURN *")
+        return {row["name"] for row in rows}
+
+    def use_graph(self) -> None:
+        """Switch the connection to this store's subgraph."""
+        self.execute(f"USE GRAPH `{self.graph_name}`")
+
+    def ensure_schema(self) -> None:
+        """Create the ANY graph, Entity/Relation tables, and search indexes."""
+        if self.graph_name not in self.graph_names():
+            self.execute(f"CREATE GRAPH `{self.graph_name}` ANY")
+        self.use_graph()
+        self.execute(f"""
+            CREATE NODE TABLE IF NOT EXISTS Entity(
+              id STRING PRIMARY KEY,
+              name STRING,
+              label STRING,
+              properties STRING,
+              text STRING,
+              embedding FLOAT[{self.embedding_dim}]
+            )
+            """)
+        self.execute("""
+            CREATE REL TABLE IF NOT EXISTS Relation(
+              FROM Entity TO Entity,
+              relation STRING,
+              properties STRING
+            )
+            """)
+        self.ensure_indexes()
+
+    def existing_index_names(self) -> set[str]:
+        """Return index names currently registered on the graph.
+
+        :return: Index name set (empty if SHOW_INDEXES is unavailable).
+        """
+        try:
+            rows = self.execute("CALL SHOW_INDEXES() RETURN *")
+        except Exception:
+            return set()
+        names: set[str] = set()
+        for row in rows:
+            name = row.get("index_name") or row.get("index name")
+            if name:
+                names.add(name)
+        return names
+
+    def ensure_indexes(self) -> None:
+        """Load vector/FTS extensions and create indexes when missing."""
+        try:
+            self.execute("INSTALL VECTOR")
+            self.execute("LOAD VECTOR")
+        except Exception:
+            self.vector_index_ready = False
+        else:
+            names = self.existing_index_names()
+            try:
+                if "entity_vec" not in names:
+                    self.execute(
+                        "CALL CREATE_VECTOR_INDEX('Entity', 'entity_vec', "
+                        "'embedding', metric := 'cosine')"
+                    )
+                self.vector_index_ready = True
+            except Exception:
+                self.vector_index_ready = False
+        try:
+            self.execute("INSTALL FTS")
+            self.execute("LOAD FTS")
+        except Exception:
+            self.fts_index_ready = False
+        else:
+            names = self.existing_index_names()
+            try:
+                if "entity_fts" not in names:
+                    self.execute(
+                        "CALL CREATE_FTS_INDEX("
+                        "'Entity', 'entity_fts', ['text', 'name', 'label']"
+                        ")"
+                    )
+                self.fts_index_ready = True
+            except Exception:
+                self.fts_index_ready = False
+
+    def upsert_entity(self, entity: Entity) -> None:
+        """Insert or replace one entity node.
+
+        :param entity: Entity to store.
+        """
+        embedding = self.embedder(entity.search_text())
+        self.execute(
+            """
+            MERGE (e:Entity {id: $id})
+            SET e.name = $name,
+                e.label = $label,
+                e.properties = $properties,
+                e.text = $text,
+                e.embedding = $embedding
+            """,
+            {
+                "id": entity.node_id(),
+                "name": entity.name,
+                "label": entity.label,
+                "properties": dump_properties(entity.properties),
+                "text": entity.search_text(),
+                "embedding": embedding,
+            },
+        )
+
+    def upsert_relation(
+        self, source_id: str, relation: Relation, target_id: str
+    ) -> None:
+        """Insert or replace one directed relation.
+
+        :param source_id: Source node id.
+        :param relation: Relation payload.
+        :param target_id: Target node id.
+        """
+        self.execute(
+            """
+            MATCH (a:Entity {id: $src}), (b:Entity {id: $tgt})
+            MERGE (a)-[r:Relation {relation: $rel}]->(b)
+            SET r.properties = $properties
+            """,
+            {
+                "src": source_id,
+                "tgt": target_id,
+                "rel": relation.relation,
+                "properties": dump_properties(relation.properties),
+            },
+        )
+
+    def ids_for_name(self, name: str) -> list[str]:
+        """Return stored node ids whose entity name matches.
+
+        :param name: Entity name.
+        :return: Matching node ids.
+        """
+        rows = self.execute(
+            "MATCH (e:Entity {name: $name}) RETURN e.id AS id",
+            {"name": name},
+        )
+        return [row["id"] for row in rows]
+
+    def all_records(self) -> list[tuple[str, list[float], str]]:
+        """Return all entity ids, embeddings, and search text.
+
+        :return: Tuples of ``(id, embedding, text)``.
+        """
+        rows = self.execute(
+            "MATCH (e:Entity) RETURN e.id AS id, e.embedding AS embedding, "
+            "e.text AS text"
+        )
+        records = []
+        for row in rows:
+            embedding = row["embedding"] or []
+            records.append((row["id"], list(embedding), row["text"] or ""))
+        return records
+
+    def seed_ids(
+        self, query: str, query_vector: list[float], n_results: int
+    ) -> list[str]:
+        """Select seed entity ids using vector index, FTS, then Python ranking.
+
+        :param query: Query string.
+        :param query_vector: Query embedding.
+        :param n_results: Maximum number of seeds.
+        :return: Seed ids, best first.
+        """
+        ids: list[str] = []
+        if self.vector_index_ready:
+            try:
+                rows = self.execute(
+                    """
+                    CALL QUERY_VECTOR_INDEX('Entity', 'entity_vec', $query_vector, $k)
+                    RETURN node.id AS id, distance
+                    ORDER BY distance
+                    """,
+                    {"query_vector": query_vector, "k": n_results},
+                )
+                ids.extend(row["id"] for row in rows if row.get("id"))
+            except Exception:
+                self.vector_index_ready = False
+        if self.fts_index_ready:
+            try:
+                rows = self.execute(
+                    """
+                    CALL QUERY_FTS_INDEX('Entity', 'entity_fts', $query, TOP := $k)
+                    RETURN node.id AS id, score
+                    ORDER BY score DESC
+                    """,
+                    {"query": query, "k": n_results},
+                )
+                for row in rows:
+                    entity_id = row.get("id")
+                    if entity_id and entity_id not in ids:
+                        ids.append(entity_id)
+            except Exception:
+                self.fts_index_ready = False
+        if not ids:
+            ids = rank_seed_ids(self.all_records(), query, query_vector, n_results)
+            return ids
+        return ids[:n_results]
+
+    def expand_ids(self, seed_ids: list[str], hops: int) -> list[str]:
+        """Expand seed ids by an undirected hop radius.
+
+        :param seed_ids: Seed node ids.
+        :param hops: Expansion radius.
+        :return: Seed ids plus neighbor ids.
+        """
+        if not seed_ids:
+            return []
+        radius = max(int(hops), 0)
+        rows = self.execute(
+            f"""
+            MATCH (s:Entity)
+            WHERE s.id IN $ids
+            MATCH (s)-[*0..{radius}]-(n:Entity)
+            RETURN DISTINCT n.id AS id
+            """,
+            {"ids": seed_ids},
+        )
+        found = [row["id"] for row in rows if row.get("id")]
+        extra = [entity_id for entity_id in found if entity_id not in seed_ids]
+        present = [entity_id for entity_id in seed_ids if entity_id in set(found)]
+        if not present:
+            present = list(seed_ids)
+        return present + extra
+
+    def subgraph_for_ids(self, node_ids: list[str]) -> RetrievedSubgraph:
+        """Build a retrieved subgraph from node ids.
+
+        :param node_ids: Node ids to include.
+        :return: Entities and relations among those nodes.
+        """
+        if not node_ids:
+            return RetrievedSubgraph()
+        entity_rows = self.execute(
+            """
+            MATCH (e:Entity)
+            WHERE e.id IN $ids
+            RETURN e.id AS id, e.name AS name, e.label AS label,
+                   e.properties AS properties
+            """,
+            {"ids": node_ids},
+        )
+        by_id = {row["id"]: row for row in entity_rows}
+        entities = [
+            Entity(
+                name=by_id[node_id]["name"],
+                label=by_id[node_id]["label"],
+                properties=load_properties(by_id[node_id]["properties"]),
+            )
+            for node_id in node_ids
+            if node_id in by_id
+        ]
+        rel_rows = self.execute(
+            """
+            MATCH (a:Entity)-[r:Relation]->(b:Entity)
+            WHERE a.id IN $ids AND b.id IN $ids
+            RETURN a.name AS source, r.relation AS relation, b.name AS target,
+                   r.properties AS properties
+            """,
+            {"ids": node_ids},
+        )
+        relations = [
+            Relation(
+                source=row["source"],
+                relation=row["relation"],
+                target=row["target"],
+                properties=load_properties(row["properties"]),
+            )
+            for row in rel_rows
+        ]
+        return RetrievedSubgraph(entities=entities, relations=relations)

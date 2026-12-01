@@ -33,6 +33,7 @@ nav:
     - "ToolBot Tutorial": tutorials/toolbot.md
     - "AgentBot Tutorial": tutorials/agentbot.md
     - "QueryBot Tutorial": tutorials/querybot.md
+    - "Knowledge Graphs": tutorials/knowledge-graphs.md
     - "Using Ollama": tutorials/ollama.md
     - "Working with Prompts": tutorials/prompts.md
     - "Recording Prompts": tutorials/recording_prompts.md
@@ -51,6 +52,7 @@ nav:
       - "Messages": reference/components/messages.md
       - "Tools": reference/components/tools.md
       - "DocStore": reference/components/docstore.md
+      - "Graph Store": reference/components/graphstore.md
       - "Chat Memory": reference/components/chat_memory.md
     - "Async streaming": reference/streaming_async.md
     - "SSE streaming": reference/sse.md
@@ -82,6 +84,9 @@ nav:
       - "LLD": designs/docstore/LLD.md
       - "SQLite-vec EARS": designs/docstore/sqlite-vec-EARS.md
       - "DuckDB EARS": designs/docstore/duckdb-EARS.md
+    - "Graph store":
+      - "LLD": designs/graphstore/LLD.md
+      - "EARS": designs/graphstore/graphstore-EARS.md
     - "AgentBot reference graph":
       - "LLD": designs/agentbot/LLD.md
       - "EARS": designs/agentbot/reference-graph-EARS.md
