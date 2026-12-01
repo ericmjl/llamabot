@@ -124,6 +124,7 @@ llamabot = "llamabot.cli:app"
 #   pip install llamabot[image]   — image generation bot
 #   pip install llamabot[web]     — FastAPI web UI and log viewer
 #   pip install llamabot[chat-memory] — graph-based conversation memory
+#   pip install llamabot[graph]   — knowledge graphs (LadybugDB on Python 3.11+, NetworkX)
 #   pip install llamabot[cli]     — full CLI with rich output, git helpers, etc.
 #   pip install llamabot[all]     — everything
 
@@ -134,6 +135,15 @@ agent = [
 ]
 chat-memory = [
     "networkx",
+]
+# Ladybug 0.23+ needs Python >=3.11. LlamaBot stays on >=3.10; 3.10 users get
+# NetworkXGraphStore from this extra. Do not pin an older ladybug: USE GRAPH,
+# CREATE GRAPH ANY, and the vector/FTS extension APIs are documented for current
+# Ladybug, and 0.23 dropped 3.10 on purpose.
+graph = [
+    "ladybug>=0.23; python_version >= '3.11'",
+    "networkx",
+    "sentence-transformers",
 ]
 cli = [
     "nbformat",
@@ -188,7 +198,7 @@ notebooks = [
     "ipykernel",
 ]
 all = [
-    "llamabot[agent,chat-memory,cli,image,mcp,rag,tools,web,notebooks]"
+    "llamabot[agent,chat-memory,cli,graph,image,mcp,rag,tools,web,notebooks]"
 ]
 # Shorthand aliases
 turbovec = [
@@ -222,7 +232,7 @@ channels = ["https://prefix.dev/conda-forge"]
 platforms = ["osx-arm64", "linux-64", "linux-aarch64", "win-64"]
 
 [tool.pixi.pypi-dependencies]
-llamabot = { path = ".", editable = true, extras = ["agent", "cli", "rag", "notebooks", "tools", "mcp", "image", "web", "chat-memory"] }
+llamabot = { path = ".", editable = true, extras = ["agent", "cli", "rag", "notebooks", "tools", "mcp", "image", "web", "chat-memory", "graph"] }
 
 [tool.pixi.feature.tests.pypi-dependencies]
 pytest = "*"

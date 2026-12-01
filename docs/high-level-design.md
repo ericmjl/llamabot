@@ -2,7 +2,7 @@
 
 **Created**: 2026-03-28
 
-**Last updated**: 2026-12-01 — Embedded `SQLiteVecDocStore` and `DuckDBDocStore` added; see [document store LLD](designs/docstore/LLD.md). Design docs use one folder per bot under `designs/` (e.g. SimpleBot, StructuredBot, ToolBot, QueryBot, AgentBot). Decision 3: sync routing uses `ToolBot.__call__`; async routing uses `AsyncToolBot.__call__` (`acompletion`). See [AgentBot LLD](designs/agentbot/LLD.md).
+**Last updated**: 2026-12-01 — Embedded `SQLiteVecDocStore` and `DuckDBDocStore` plus graph store (`LadybugGraphStore`, `NetworkXGraphStore`). See [document store LLD](designs/docstore/LLD.md) and [Graph store LLD](designs/graphstore/LLD.md). Design docs use one folder per bot under `designs/` (e.g. SimpleBot, StructuredBot, ToolBot, QueryBot, AgentBot). Decision 3: sync routing uses `ToolBot.__call__`; async routing uses `AsyncToolBot.__call__` (`acompletion`). See [AgentBot LLD](designs/agentbot/LLD.md).
 
 ## Problem Statement
 
@@ -12,7 +12,7 @@ Researchers and developers need a **Pythonic**, **composable** way to call many 
 
 1. **Unified bot API** — Common patterns for completion, tools, RAG, structure, and agents with consistent message and config handling.
 2. **Provider breadth** — Support models exposed through LiteLLM with sensible defaults and overrides.
-3. **Composable components** — Messages, docstores, tools, memory, and observability as optional building blocks.
+3. **Composable components** — Messages, docstores, graph stores, tools, memory, and observability as optional building blocks.
 4. **Clear reference patterns** — Documented **reference implementations** (including PocketFlow-based agents) that users can copy or replace.
 
 ## Non-Goals
@@ -85,6 +85,7 @@ Bot types (each has its own LLD + EARS under `designs/<bot>/`):
 
 Cross-cutting infrastructure (each has its own LLD under `designs/<feature>/`):
 
+- [Graph store — LadybugDB and NetworkX (LLD)](designs/graphstore/LLD.md)
 - [Release pipeline — PR-based, ruleset-compatible (LLD)](designs/release-pipeline/LLD.md)
 - [Git CLI worktree-safe path resolution (LLD)](designs/git-cli/LLD.md)
 - [Embedded document stores — SQLite-vec and DuckDB (LLD)](designs/docstore/LLD.md)
