@@ -24,6 +24,7 @@ templates = Jinja2Templates(directory=str(Path(__file__).parent.parent / "templa
 @router.get("/details", response_class=HTMLResponse)
 async def get_experiment_details(
     experiment_name: str,
+    request: Request,
     db: Session = Depends(get_db),
 ):
     """Get details for a specific experiment."""
@@ -67,9 +68,9 @@ async def get_experiment_details(
         )
 
     return templates.TemplateResponse(
-        "experiment_details.html",
-        {
-            "request": {},
+        request=request,
+        name="experiment_details.html",
+        context={
             "experiment_name": experiment_name,
             "runs": processed_runs,
             "metrics_columns": sorted(list(metrics_set)),
@@ -113,6 +114,7 @@ async def experiments_index(request: Request, db: Session = Depends(get_db)):
     )
     experiments_list = [{"name": exp.name, "count": exp.count} for exp in experiments]
     return templates.TemplateResponse(
-        "experiments/index.html",
-        {"request": request, "experiments": experiments_list},
+        request=request,
+        name="experiments/index.html",
+        context={"experiments": experiments_list},
     )

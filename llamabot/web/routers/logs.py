@@ -61,8 +61,9 @@ async def get_logs(
         else:
             logger.warning(f"No prompts found for function name: {function_name}")
             return templates.TemplateResponse(
-                "logs/index.html",
-                {"request": request, "logs": []},
+                request=request,
+                name="logs/index.html",
+                context={"logs": []},
             )
 
     logs = query.all()
@@ -115,8 +116,9 @@ async def get_logs(
     prompts = [{"function_name": fn, "count": count} for fn, count in prompt_functions]
 
     return templates.TemplateResponse(
-        "logs/index.html",
-        {"request": request, "logs": log_data, "prompts": prompts},
+        request=request,
+        name="logs/index.html",
+        context={"logs": log_data, "prompts": prompts},
     )
 
 
@@ -191,8 +193,9 @@ async def get_filtered_logs(
         )
 
     return templates.TemplateResponse(
-        "logs/log_tbody.html",
-        {"request": request, "logs": log_data},
+        request=request,
+        name="logs/log_tbody.html",
+        context={"logs": log_data},
     )
 
 
@@ -234,9 +237,9 @@ async def get_log(
                 message["tool_calls"] = []
 
     return templates.TemplateResponse(
-        "logs/log_details.html",
-        {
-            "request": request,
+        request=request,
+        name="logs/log_details.html",
+        context={
             "log": {
                 "id": log.id,
                 "object_name": log.object_name,
@@ -273,9 +276,9 @@ async def expand_log(log_id: int, request: Request, db: DbSession):
                 message["prompt_template"] = prompt.template
 
     return templates.TemplateResponse(
-        "logs/message_log.html",
-        {
-            "request": request,
+        request=request,
+        name="logs/message_log.html",
+        context={
             "log": {
                 "id": log.id,
                 "message_log": message_log,
@@ -305,9 +308,9 @@ async def collapse_log(log_id: int, request: Request, db: DbSession):
                 message["prompt_template"] = prompt.template
 
     return templates.TemplateResponse(
-        "logs/message_log.html",
-        {
-            "request": request,
+        request=request,
+        name="logs/message_log.html",
+        context={
             "log": {
                 "id": log.id,
                 "message_log": message_log,
@@ -339,9 +342,9 @@ async def rate_log(
 
     # Return just the updated rating buttons
     return templates.TemplateResponse(
-        "logs/rating_buttons.html",
-        {
-            "request": request,
+        request=request,
+        name="logs/rating_buttons.html",
+        context={
             "log_id": log_id,
             "rating": rating,
         },

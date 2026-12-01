@@ -56,8 +56,9 @@ def create_app(db_path: Optional[Path] = None):
         prompts = await prompt_versions.list_prompts(db)
         expts = await experiments.list_experiments(db)
         return templates.TemplateResponse(
-            "index.html",
-            {"request": request, "prompts": prompts, "experiments": expts},
+            request=request,
+            name="index.html",
+            context={"prompts": prompts, "experiments": expts},
         )
 
     return app

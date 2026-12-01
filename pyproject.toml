@@ -153,6 +153,9 @@ rag = [
     "rank-bm25",
     "rerankers",
     "sentence-transformers",
+    # LanceDB ColbertReranker (via rerankers) does not call transformers v5
+    # post_init(); Python 3.14 otherwise resolves transformers 5.x.
+    "transformers>=4.57,<5",
     "turbovec",
 ]
 tools = [

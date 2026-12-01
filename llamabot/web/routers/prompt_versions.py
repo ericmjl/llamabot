@@ -41,9 +41,9 @@ async def get_prompt_history(
 
     if not function_name:
         return templates.TemplateResponse(
-            "prompt_history.html",
-            {
-                "request": request,
+            request=request,
+            name="prompt_history.html",
+            context={
                 "function_name": "",
                 "prompt_history": [],
             },
@@ -60,9 +60,9 @@ async def get_prompt_history(
 
     if not prompts:
         return templates.TemplateResponse(
-            "prompt_history.html",
-            {
-                "request": request,
+            request=request,
+            name="prompt_history.html",
+            context={
                 "function_name": function_name,
                 "prompt_history": [],
             },
@@ -91,9 +91,9 @@ async def get_prompt_history(
         )
 
     return templates.TemplateResponse(
-        "prompt_history.html",
-        {
-            "request": request,
+        request=request,
+        name="prompt_history.html",
+        context={
             "function_name": function_name,
             "prompt_history": prompt_history,
         },
@@ -107,9 +107,9 @@ async def get_prompt_functions(request: Request, db: Session = Depends(get_db)):
     logger.debug(f"Found {len(prompts)} functions with counts: {prompts}")
 
     return templates.TemplateResponse(
-        "prompt_dropdown.html",
-        {
-            "request": request,
+        request=request,
+        name="prompt_dropdown.html",
+        context={
             "prompts": prompts,
         },
     )
@@ -123,9 +123,9 @@ async def get_prompt(prompt_hash: str, request: Request, db: DbSession):
         raise HTTPException(status_code=404, detail="Prompt not found")
 
     return templates.TemplateResponse(
-        "prompt_modal.html",
-        {
-            "request": request,
+        request=request,
+        name="prompt_modal.html",
+        context={
             "prompt": prompt,
         },
     )
@@ -142,8 +142,9 @@ async def prompts_index(request: Request, db: DbSession):
     """
     prompts = await list_prompts(db)
     return templates.TemplateResponse(
-        "prompts/index.html",
-        {"request": request, "prompts": prompts},
+        request=request,
+        name="prompts/index.html",
+        context={"prompts": prompts},
     )
 
 
