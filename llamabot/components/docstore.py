@@ -1114,32 +1114,42 @@ class SQLiteVecDocStore(AbstractDocumentStore):
 
     def create_schema(self) -> None:
         """Create the documents, FTS5, and vec0 tables if they do not exist."""
-        self.db.execute("""
+        self.db.execute(
+            """
             CREATE TABLE IF NOT EXISTS documents (
                 id INTEGER PRIMARY KEY,
                 document TEXT NOT NULL
             )
-            """)
-        self.db.execute("""
+            """
+        )
+        self.db.execute(
+            """
             CREATE VIRTUAL TABLE IF NOT EXISTS documents_fts
             USING fts5(document, content='documents', content_rowid='id')
-            """)
-        self.db.execute(f"""
+            """
+        )
+        self.db.execute(
+            f"""
             CREATE VIRTUAL TABLE IF NOT EXISTS documents_vec
             USING vec0(embedding float[{self.dim}])
-            """)
-        self.db.execute("""
+            """
+        )
+        self.db.execute(
+            """
             CREATE TRIGGER IF NOT EXISTS documents_ai AFTER INSERT ON documents BEGIN
                 INSERT INTO documents_fts(rowid, document)
                 VALUES (new.id, new.document);
             END
-            """)
-        self.db.execute("""
+            """
+        )
+        self.db.execute(
+            """
             CREATE TRIGGER IF NOT EXISTS documents_ad AFTER DELETE ON documents BEGIN
                 INSERT INTO documents_fts(documents_fts, rowid, document)
                 VALUES ('delete', old.id, old.document);
             END
-            """)
+            """
+        )
         self.db.commit()
 
     def embed_texts(self, texts: list[str]) -> list[list[float]]:
@@ -1348,13 +1358,15 @@ class DuckDBDocStore(AbstractDocumentStore):
 
     def create_schema(self) -> None:
         """Create the documents table and search indexes if they do not exist."""
-        self.connection.execute(f"""
+        self.connection.execute(
+            f"""
             CREATE TABLE IF NOT EXISTS documents (
                 id INTEGER PRIMARY KEY,
                 document VARCHAR NOT NULL,
                 embedding FLOAT[{self.dim}]
             )
-            """)
+            """
+        )
         self.ensure_hnsw_index()
         self.ensure_fts_index()
 
@@ -1478,12 +1490,14 @@ class DuckDBDocStore(AbstractDocumentStore):
         """
         vector = self.embed_texts([query])[0]
         vec_sql = float_array_sql(vector)
-        rows = self.connection.execute(f"""
+        rows = self.connection.execute(
+            f"""
             SELECT id
             FROM documents
             ORDER BY array_distance(embedding, {vec_sql}::FLOAT[{self.dim}])
             LIMIT {int(n_results)}
-            """).fetchall()
+            """
+        ).fetchall()
         return [int(row[0]) for row in rows]
 
     def keyword_ranked_ids(self, query: str, n_results: int) -> list[int]:
