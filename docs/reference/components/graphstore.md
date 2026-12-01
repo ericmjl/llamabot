@@ -52,8 +52,7 @@ store = LadybugGraphStore(
 ```
 
 Construction lazy-imports `ladybug`. If it is missing, you get an
-`ImportError` that points at `pip install llamabot[graph]`. Current Ladybug
-wheels need Python 3.11+.
+`ImportError` that points at `pip install llamabot[graph]`.
 
 Each store uses `CREATE GRAPH {name} ANY` plus a typed `Entity` node table
 and `Relation` rel table so extracted labels need no extra schema while

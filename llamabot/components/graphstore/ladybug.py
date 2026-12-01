@@ -51,8 +51,7 @@ class LadybugGraphStore(AbstractGraphStore):
         except ImportError as exc:
             raise ImportError(
                 "LadybugDB is required for LadybugGraphStore. "
-                "Please `pip install llamabot[graph]` "
-                "(Ladybug wheels require Python 3.11+)."
+                "Please `pip install llamabot[graph]`."
             ) from exc
 
         self.lb = lb
