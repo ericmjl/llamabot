@@ -88,14 +88,15 @@ dependencies = [
     "typer>=0.15.3",
     "numpydoc", # Temporarily added on 2025-05-10 to fix LiteLLM's omission of this dependency.
 ]
-requires-python = ">=3.13,<3.16"
+# 3.15 is blocked by litellm 1.82.6 -> fastuuid 0.14.0 (no cp315 wheel;
+# source builds fail because PyO3 0.26 maxes out at Python 3.14).
+requires-python = ">=3.13,<3.15"
 description = "A Pythonic interface to LLMs."
 readme = "README.md"
 classifiers = [
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
-    "Programming Language :: Python :: 3.15",
 ]
 
 [project.urls]
@@ -192,7 +193,7 @@ description = "A Pythonic interface to LLMs"
 channels = ["https://prefix.dev/conda-forge"]
 platforms = ["osx-arm64", "linux-64", "linux-aarch64", "win-64"]
 
-# PyTorch 2.15+ (needed for Python 3.15) only publishes macOS 14+ arm64 wheels.
+# Current torch wheels for Python 3.13+ only publish macOS 14+ arm64 builds.
 [tool.pixi.system-requirements]
 macos = "14.0"
 
@@ -241,9 +242,6 @@ python = "3.13.*"
 [tool.pixi.feature.py314.dependencies]
 python = "3.14.*"
 
-[tool.pixi.feature.py315.dependencies]
-python = "3.15.*"
-
 [tool.pixi.environments]
 default = { features = ["py313", "tests", "devtools", "docs", "notebooks", "rag", "agent", "cli"], solve-group = "py313" }
 docs = { features = ["docs", "py313"], solve-group = "docs" }
@@ -251,10 +249,9 @@ notebooks = { features = ["notebooks", "rag", "agent", "py313"], solve-group = "
 bare = { features = ["devtools", "py313"], solve-group = "bare" }
 py313 = { features = ["py313", "tests", "devtools", "docs", "notebooks", "rag", "agent", "cli"], solve-group = "py313" }
 py314 = { features = ["py314", "tests", "devtools", "docs", "notebooks", "rag", "agent", "cli"], solve-group = "py314" }
-py315 = { features = ["py315", "tests", "devtools", "docs", "notebooks", "rag", "agent", "cli"], solve-group = "py315" }
 
 [tool.pixi.dependencies]
-python = ">=3.13,<3.16"
+python = ">=3.13,<3.15"
 python-multipart = "*"
 numpydoc = ">=1.8.0,<2"
 python-frontmatter = ">=1.1.0,<2"

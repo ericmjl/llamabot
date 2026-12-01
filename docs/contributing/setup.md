@@ -9,7 +9,7 @@ Before you begin, make sure you have:
 - **pixi** installed ([installation instructions](https://pixi.sh/latest/))
 
 !!! note "Python Installation"
-    You don't need to install Python separately. Pixi will manage the Python version for you (this project requires Python 3.13-3.15). The pixi workspace covers osx-arm64, linux-64, linux-aarch64, and win-64. Intel macOS (osx-64) is not locked because PyTorch no longer publishes wheels for that platform on Python 3.13+.
+    You don't need to install Python separately. Pixi will manage the Python version for you (this project requires Python 3.13-3.14). The pixi workspace covers osx-arm64, linux-64, linux-aarch64, and win-64. Intel macOS (osx-64) is not locked because PyTorch no longer publishes wheels for that platform on Python 3.13+.
 
 ## Initial Setup
 
@@ -183,7 +183,7 @@ Always run markdownlint on any markdown file you edit.
 Pixi environments are organized by features (defined in `pyproject.toml`):
 
 - **default** - Full development environment on Python 3.13 (tests, devtools, docs, notebooks, rag, agent, cli)
-- **py313 / py314 / py315** - The same full environment pinned to that Python minor version
+- **py313 / py314** - The same full environment pinned to that Python minor version
 - **tests** - Testing dependencies (pytest, hypothesis, etc.)
 - **docs** - Documentation tools (mkdocs, etc.)
 - **notebooks** - Notebook dependencies (ollama, etc.)

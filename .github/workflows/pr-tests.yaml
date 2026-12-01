@@ -31,20 +31,18 @@ jobs:
   # renames those checks. Current required names:
   #   unit-tests (Python 3.13, pixi)
   #   unit-tests (Python 3.14, pixi)
-  #   unit-tests (Python 3.15, pixi)
   #   smoke-tests (Python 3.13, uv)
   #   smoke-tests (Python 3.14, uv)
-  #   smoke-tests (Python 3.15, uv)
   #   bare-package (Python 3.13, uv)
   #   bare-package (Python 3.14, uv)
-  #   bare-package (Python 3.15, uv)
   test-matrix:
     runs-on: ubuntu-latest
     name: ${{ matrix.test-type }} (Python ${{ matrix.python-version }}, ${{ matrix.environment-type }})
 
     strategy:
+      fail-fast: false
       matrix:
-        python-version: ['3.13', '3.14', '3.15']
+        python-version: ['3.13', '3.14']
         environment-type: ['pixi', 'uv']
         test-type: ['unit-tests', 'smoke-tests', 'bare-package']
         exclude:
