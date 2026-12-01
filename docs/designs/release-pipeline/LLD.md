@@ -36,10 +36,11 @@ Key invariants and the mechanisms that enforce them:
 | Required checks report on the release PR | Pull-request workflows on PRs created by `github-actions[bot]` park at `action_required`; a parked run reports no check runs. The workflow approves its parked runs via the Actions API (`actions: write`) right after opening the PR, so the PR's own `pr-tests` run executes and reports every required check name (the release PR touches `pyproject.toml`, which `check-changes` classifies as code). A `workflow_dispatch` of `pr-tests` on the release branch runs as belt-and-braces, but dispatch check runs are not credited toward the PR's required checks. |
 | The tag points at the notes commit that is `main` HEAD | The tag step asserts `origin/main` HEAD subject is exactly `Add release notes for X` before tagging; rebase merges preserve commit subjects verbatim. |
 | Bot maintenance does not churn releases | The `workflow_run` trigger skips auto-release when the triggering commit subject starts with `Bump version to`, `Add release notes for`, `chore(deps):`, or `chore: update Ollama models list`. |
+| Two merges cannot race the same next version | Workflow-level concurrency group `release-python-package` with `cancel-in-progress: false` for `workflow_run` / `workflow_dispatch`. Pull-request dry runs use `release-python-package-pr-<number>` so they neither block nor are blocked by a real release; successive pushes to the same PR cancel the older dry run. |
 
 ## Rollback semantics
 
-Force-pushes to `main` are ruleset-blocked, so rollback never attempts them. If a failure happens **after** the release PR merged, the version bump stays on `main` and that version number is skipped by the next release (acceptable: PyPI was not touched). If the failure happens before the merge, the release PR is closed and its branch deleted.
+Force-pushes to `main` are ruleset-blocked, so rollback never attempts them. If a failure happens **after** the release PR merged, the version bump stays on `main` and that version number is skipped by the next release (acceptable: PyPI was not touched). If the failure happens before the merge, rollback closes the release PR and deletes its branch **only when those artifacts belong to this workflow run**: the PR body must cite this run id, or this run recorded a successful `release/vX` push and no foreign PR exists on that branch. A failed overlapping run must never close another run's PR.
 
 ## Known residual state
 

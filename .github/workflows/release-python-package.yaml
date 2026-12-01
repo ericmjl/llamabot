@@ -30,11 +30,17 @@ name: Release Python Package
 #   before any mutations begin.
 # - An automatic rollback step runs on failure and reverses completed
 #   mutation steps in reverse order.
+# - Real releases (workflow_run / workflow_dispatch) share one concurrency
+#   group so overlapping merges cannot both compute the same next version.
+#   PR dry runs use a per-PR group so they neither block a release nor get
+#   blocked by one.
 #
 # Rollback matrix:
 #   rebase fails       → nothing to roll back (no external state changed)
-#   dispatch/PR fails  → delete the pushed release branch
-#   checks/merge fail  → close release PR and delete its branch
+#   dispatch/PR fails  → delete the release branch only if this run pushed it
+#   checks/merge fail  → close this run's release PR (body must cite this
+#                        run id) and delete its branch; never touch another
+#                        run's PR or branch
 #   tag push fails     → nothing new landed (PR already merged; main bump
 #                        stays, which is safe — PyPI was not touched)
 #   release fails      → roll back: delete remote tag; main keeps the bump
@@ -62,6 +68,13 @@ on:
   pull_request:
     branches:
       - '**'
+
+# Serialize real releases so two merges cannot both publish the same version.
+# PR dry runs are grouped per PR and cancel each other; they do not share the
+# release lock, so a dry run cannot block (or be blocked by) a real release.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('release-python-package-pr-{0}', github.event.number) || 'release-python-package' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: write
@@ -325,6 +338,7 @@ jobs:
           set -euo pipefail
           BRANCH="release/v${{ env.version_number }}"
           git push origin "HEAD:refs/heads/$BRANCH"
+          echo "branch_pushed=true" >> $GITHUB_OUTPUT
           # Pushes made with GITHUB_TOKEN do not trigger workflow runs, so
           # the required checks on this PR would never report and auto-merge
           # would stall. Dispatch the test workflow on the branch explicitly
@@ -471,6 +485,8 @@ jobs:
           echo "::error::Release failed! Attempting automatic rollback..."
           VERSION="v${{ env.version_number }}"
           PR_NUMBER="${{ steps.release_pr.outputs.number }}"
+          BRANCH="release/${VERSION}"
+          PUSHED="${{ steps.release_pr.outputs.branch_pushed }}"
 
           if [ "${{ steps.create_release.outcome }}" == "success" ]; then
             echo "Rolling back: deleting GitHub release $VERSION..."
@@ -485,13 +501,36 @@ jobs:
           if [ "${{ steps.pr_merge.outcome }}" == "success" ]; then
             echo "::warning::Release PR already merged, so main carries the version bump. Direct pushes (including force-pushes) to main are blocked by the ruleset, so the bump stays; the failed version number will be skipped by the next release."
           else
+            BODY=""
             if [ -n "$PR_NUMBER" ]; then
-              echo "Rolling back: closing release PR #$PR_NUMBER..."
-              gh pr close "$PR_NUMBER" --delete-branch || echo "::warning::Failed to close release PR"
+              BODY=$(gh pr view "$PR_NUMBER" --json body --jq .body 2>/dev/null || true)
             else
-              echo "Rolling back: deleting stale release branch ${{ github.repository }}:release/v${{ env.version_number }} (if pushed)..."
-              git push origin --delete "release/v${{ env.version_number }}" 2>/dev/null || echo "::warning::No remote release branch to delete"
+              BODY=$(gh pr view "$BRANCH" --json body --jq .body 2>/dev/null || true)
             fi
+            ACTION=$(
+              printf '%s' "$BODY" | uv run --quiet scripts/release_rollback.py \
+                --run-id "${{ github.run_id }}" \
+                --this-run-pushed-branch "${PUSHED:-false}" \
+                --pr-body-file -
+            )
+            ACTION=$(printf '%s' "$ACTION" | tail -n 1)
+            case "$ACTION" in
+              close-pr)
+                TARGET="${PR_NUMBER:-$BRANCH}"
+                echo "Rolling back: closing this run's release PR ($TARGET)..."
+                gh pr close "$TARGET" --delete-branch || echo "::warning::Failed to close release PR"
+                ;;
+              delete-branch)
+                echo "Rolling back: deleting release branch this run pushed ($BRANCH)..."
+                git push origin --delete "$BRANCH" 2>/dev/null || echo "::warning::No remote release branch to delete"
+                ;;
+              skip)
+                echo "Skipping PR/branch rollback: no unmerged release artifacts belong to this run (${{ github.run_id }})."
+                ;;
+              *)
+                echo "::warning::Unknown rollback action '$ACTION'; leaving PR/branch untouched"
+                ;;
+            esac
           fi
 
           if [ "${{ steps.pypi_publish.outcome }}" == "success" ]; then
