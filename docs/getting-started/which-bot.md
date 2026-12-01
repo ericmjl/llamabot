@@ -235,7 +235,9 @@ Available for: SimpleBot, ToolBot, StructuredBot, QueryBot
 
 Available for: QueryBot
 
-- **LanceDBDocStore**: Default, fast vector search
+- **LanceDBDocStore**: Default, fast hybrid vector + full-text search
+- **SQLiteVecDocStore**: Hybrid BM25 + sqlite-vec in a single `.db` file (`pip install llamabot[sqlite-vec]`)
+- **DuckDBDocStore**: Hybrid BM25 + HNSW in a single `.duckdb` file (`pip install llamabot[duckdb]`)
 - **BM25DocStore**: Keyword-based search
 
 ## Migration Guide

@@ -224,6 +224,112 @@ docstore.extend(
 results = docstore.retrieve("query", partition="category_a")
 ```
 
+## SQLiteVecDocStore
+
+Embedded hybrid store: documents in SQLite, BM25 via FTS5, vectors via
+[sqlite-vec](https://github.com/asg017/sqlite-vec) `vec0`, fused with reciprocal
+rank fusion. Persists to a single `.db` file.
+
+```python
+class SQLiteVecDocStore(AbstractDocumentStore):
+    """A document store backed by SQLite with sqlite-vec and FTS5."""
+```
+
+### Constructor
+
+```python
+def __init__(
+    self,
+    table_name: str,
+    storage_path: Path = Path.home() / ".llamabot" / "sqlite_vec",
+    embedding_model: str = "minishlab/potion-base-8M",
+)
+```
+
+### Parameters
+
+- **table_name** (`str`): Name used for the database file. Slugified like `LanceDBDocStore`.
+- **storage_path** (`Path`, default: `~/.llamabot/sqlite_vec`): Directory that holds `{table_name}.db`.
+- **embedding_model** (`str`, default: `"minishlab/potion-base-8M"`): Sentence-transformers model name.
+
+### Install
+
+```bash
+pip install llamabot[sqlite-vec]
+```
+
+This extra installs `sqlite-vec` and `sqlean.py`. The store uses stdlib `sqlite3`
+when that connection can load extensions. Otherwise it uses `sqlean.py`, a
+pip-installable sqlite3 drop-in with extension loading. No system SQLite or
+Homebrew install is required.
+
+### Usage
+
+```python
+import llamabot as lmb
+
+docstore = lmb.SQLiteVecDocStore(table_name="my_documents")
+docstore.append("Document 1 text")
+docstore.extend(["Document 2 text", "Document 3 text"])
+results = docstore.retrieve("search query", n_results=5)
+```
+
+## DuckDBDocStore
+
+Embedded hybrid store: DuckDB table plus FTS (BM25) and VSS (HNSW) indexes,
+fused with reciprocal rank fusion. Persists to a single `.duckdb` file.
+
+```python
+class DuckDBDocStore(AbstractDocumentStore):
+    """A document store backed by DuckDB with VSS (HNSW) and FTS."""
+```
+
+### Constructor
+
+```python
+def __init__(
+    self,
+    table_name: str,
+    storage_path: Path = Path.home() / ".llamabot" / "duckdb",
+    embedding_model: str = "minishlab/potion-base-8M",
+)
+```
+
+### Parameters
+
+- **table_name** (`str`): Name used for the database file. Slugified like `LanceDBDocStore`.
+- **storage_path** (`Path`, default: `~/.llamabot/duckdb`): Directory that holds `{table_name}.duckdb`.
+- **embedding_model** (`str`, default: `"minishlab/potion-base-8M"`): Sentence-transformers model name.
+
+### Install
+
+```bash
+pip install llamabot[duckdb]
+```
+
+This extra installs DuckDB plus the `duckdb-core-ext-vss` and `duckdb-core-ext-fts`
+wheels so `LOAD vss` / `LOAD fts` do not download at runtime when the wheel
+version matches DuckDB.
+
+Python 3.10: DuckDB 2.x requires Python 3.11+, so this extra pins DuckDB 1.5.6
+(and matching extension wheels) on Python 3.10. Python 3.11+ gets DuckDB 2.0.1
+and matching wheels. LlamaBot's Python floor stays 3.10.
+
+HNSW indexes on a disk-backed database need
+`SET hnsw_enable_experimental_persistence = true`. The store sets that flag
+before attaching the file.
+
+### Usage
+
+```python
+import llamabot as lmb
+
+docstore = lmb.DuckDBDocStore(table_name="my_documents")
+docstore.append("Document 1 text")
+docstore.extend(["Document 2 text", "Document 3 text"])
+results = docstore.retrieve("search query", n_results=5)
+```
+
 ## BM25DocStore
 
 Keyword-based document store using BM25 for full-text search.
@@ -269,14 +375,14 @@ results = docstore.retrieve("keyword search", n_results=5)
 
 ## Comparison
 
-| Feature | LanceDBDocStore | BM25DocStore |
-|---------|------------------|--------------|
-| **Search Type** | Semantic (vector) | Keyword-based |
-| **Embeddings** | Required | Not needed |
-| **Best For** | Semantic similarity | Exact keyword matching |
-| **Speed** | Fast (indexed) | Fast (in-memory) |
-| **Persistence** | Yes (disk) | No (in-memory) |
-| **Partitioning** | Supported | Not supported |
+| Feature | LanceDBDocStore | SQLiteVecDocStore | DuckDBDocStore | BM25DocStore |
+|---------|------------------|-------------------|----------------|--------------|
+| **Search Type** | Hybrid (vector + FTS) | Hybrid (vec0 + FTS5, RRF) | Hybrid (HNSW + FTS, RRF) | Keyword-based |
+| **Embeddings** | Required | Required | Required | Not needed |
+| **Best For** | Default RAG store | Single SQLite file | Single DuckDB file | Exact keyword matching |
+| **Persistence** | Yes (directory) | Yes (`.db` file) | Yes (`.duckdb` file) | No (in-memory) |
+| **Partitioning** | Supported | Not supported | Not supported | Not supported |
+| **Install extra** | `llamabot[rag]` | `llamabot[sqlite-vec]` | `llamabot[duckdb]` | `llamabot[rag]` |
 
 ## Usage with QueryBot
 
@@ -303,7 +409,7 @@ response = bot("What is the main topic?")
 
 ## Best Practices
 
-1. **Choose the right store**: Use `LanceDBDocStore` for semantic search, `BM25DocStore` for keyword search
+1. **Choose the right store**: Use `LanceDBDocStore` as the default hybrid store. Use `SQLiteVecDocStore` or `DuckDBDocStore` when you want the same `append` / `extend` / `retrieve` / `reset` API in a single SQLite or DuckDB file. Use `BM25DocStore` for in-memory keyword search.
 2. **Batch operations**: Use `extend()` for adding multiple documents (faster than multiple `append()` calls)
 3. **Partitioning**: Use partitioning in `LanceDBDocStore` to organize large document collections
 4. **Reset when needed**: Use `reset()` to clear and rebuild indexes when documents change significantly

@@ -20,9 +20,8 @@ The module provides several high-level functions and classes for working with LL
 import os
 from pathlib import Path
 
-from loguru import logger
-
 import lazy_loader
+from loguru import logger
 
 
 def set_debug_mode(enabled: bool = True) -> None:
@@ -65,7 +64,13 @@ __getattr__, __dir__, __all__ = lazy_loader.attach(
         "bot.structuredbot": ["AsyncStructuredBot", "StructuredBot"],
         "bot.toolbot": ["AsyncToolBot", "ToolBot"],
         "components.chat_memory": ["ChatMemory"],
-        "components.docstore": ["BM25DocStore", "LanceDBDocStore", "TurboVecDocStore"],
+        "components.docstore": [
+            "BM25DocStore",
+            "DuckDBDocStore",
+            "LanceDBDocStore",
+            "SQLiteVecDocStore",
+            "TurboVecDocStore",
+        ],
         "components.messages": ["dev", "system", "user"],
         "components.pocketflow": ["nodeify"],
         "components.tools": ["tool"],

@@ -78,6 +78,10 @@ nav:
     - "QueryBot (RAG)":
       - "LLD": designs/querybot/LLD.md
       - "EARS": designs/querybot/querybot-EARS.md
+    - "Embedded document stores":
+      - "LLD": designs/docstore/LLD.md
+      - "SQLite-vec EARS": designs/docstore/sqlite-vec-EARS.md
+      - "DuckDB EARS": designs/docstore/duckdb-EARS.md
     - "AgentBot reference graph":
       - "LLD": designs/agentbot/LLD.md
       - "EARS": designs/agentbot/reference-graph-EARS.md
