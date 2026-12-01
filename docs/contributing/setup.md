@@ -9,7 +9,7 @@ Before you begin, make sure you have:
 - **pixi** installed ([installation instructions](https://pixi.sh/latest/))
 
 !!! note "Python Installation"
-    You don't need to install Python separately. Pixi will manage the Python version for you (this project requires Python 3.10-3.13).
+    You don't need to install Python separately. Pixi will manage the Python version for you (this project requires Python 3.13-3.15).
 
 ## Initial Setup
 
@@ -182,11 +182,12 @@ Always run markdownlint on any markdown file you edit.
 
 Pixi environments are organized by features (defined in `pyproject.toml`):
 
-- **default** - Full development environment (tests, devtools, docs, notebooks, rag, agent, cli)
+- **default** - Full development environment on Python 3.13 (tests, devtools, docs, notebooks, rag, agent, cli)
 - **tests** - Testing dependencies (pytest, hypothesis, etc.)
 - **docs** - Documentation tools (mkdocs, etc.)
 - **notebooks** - Notebook dependencies (ollama, etc.)
 - **bare** - Minimal environment (devtools only)
+- **py313 / py314 / py315** - Test environments pinned to Python 3.13, 3.14, and 3.15
 
 ## Common Tasks
 

@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 
 [tool.black]
 line-length = 88
-target-version = ['py310']
+target-version = ['py313']
 include = '\.pyi?$'
 exclude = '''
 
@@ -26,6 +26,12 @@ exclude = '''
                      # the root of the project
 )
 '''
+
+[tool.ruff]
+target-version = "py313"
+
+[tool.mypy]
+python_version = "3.13"
 
 [tool.interrogate]
 ignore-init-method = true
@@ -88,9 +94,16 @@ dependencies = [
     "typer>=0.15.3",
     "numpydoc", # Temporarily added on 2025-05-10 to fix LiteLLM's omission of this dependency.
 ]
-requires-python = ">=3.10,<3.14"
+requires-python = ">=3.13,<3.16"
 description = "A Pythonic interface to LLMs."
 readme = "README.md"
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+]
 
 [project.urls]
 "Documentation" = "https://ericmjl.github.io/llamabot"
@@ -184,7 +197,10 @@ cli = []
 name = "llamabot"
 description = "A Pythonic interface to LLMs"
 channels = ["https://prefix.dev/conda-forge"]
-platforms = ["osx-arm64", "linux-64", "osx-64", "linux-aarch64", "win-64"]
+# osx-64 is omitted: current torch wheels have no Intel Mac builds, and the
+# RAG extra (sentence-transformers) depends on torch, which every pixi env
+# installs via llamabot[rag].
+platforms = ["osx-arm64", "linux-64", "linux-aarch64", "win-64"]
 
 [tool.pixi.pypi-dependencies]
 llamabot = { path = ".", editable = true, extras = ["agent", "cli", "rag", "notebooks", "tools", "mcp", "image", "web", "chat-memory"] }
@@ -225,13 +241,29 @@ pytest-asyncio = ">=1.0.0,<2"
 docs = "mkdocs serve"
 build-docs = "mkdocs build"
 
+[tool.pixi.feature.py313.dependencies]
+python = "3.13.*"
+
+[tool.pixi.feature.py314.dependencies]
+python = "3.14.*"
+
+[tool.pixi.feature.py315.dependencies]
+python = "3.15.*"
+
 [tool.pixi.environments]
-default = ["tests", "devtools", "docs", "notebooks", "rag", "agent", "cli"]
-docs = ["docs"]
-notebooks = ["notebooks", "rag", "agent"] # for those who just want to run notebooks
-bare = ["devtools"]
+default = ["py313", "tests", "devtools", "docs", "notebooks", "rag", "agent", "cli"]
+docs = ["py313", "docs"]
+notebooks = ["py313", "notebooks", "rag", "agent"] # for those who just want to run notebooks
+bare = ["py313", "devtools"]
+py313 = ["py313", "tests"]
+py314 = ["py314", "tests"]
+# torch 2.15.0 ships cp315 wheels for manylinux, Windows, and macOS 14+ ARM,
+# but not osx-64 or macosx_13, so the 3.15 test env is limited to platforms
+# that can actually resolve the RAG extra (sentence-transformers -> torch).
+py315 = { features = ["py315", "tests"], platforms = ["linux-64", "linux-aarch64", "win-64"] }
 
 [tool.pixi.dependencies]
+python = ">=3.13,<3.16"
 python-multipart = "*"
 numpydoc = ">=1.8.0,<2"
 python-frontmatter = ">=1.1.0,<2"

@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.12"
+# requires-python = ">=3.13,<3.16"
 # dependencies = [
 #     "marimo",
 #     "llamabot[all]",

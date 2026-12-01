@@ -14,7 +14,7 @@ Scripts are written with PEP 723 metadata headers that specify dependencies and 
 
 ```python
 # /// script
-# requires-python = ">=3.11"
+# requires-python = ">=3.13"
 # dependencies = [
 #   "requests<3",
 #   "rich",
@@ -33,7 +33,7 @@ The execution environment uses the Astral UV image for optimal Python package ma
 
 ```dockerfile
 # Use a Python image with uv pre-installed
-FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim
+FROM ghcr.io/astral-sh/uv:python3.13-bookworm-slim
 
 # Install the project into `/app`
 WORKDIR /app
@@ -94,7 +94,7 @@ Example usage:
 @tool
 def write_and_execute_script(
     code: str,
-    python_version: str = ">=3.11",
+    python_version: str = ">=3.13",
     dependencies: Optional[List[str]] = None,
     purpose: str = "",
     timeout: int = 30,

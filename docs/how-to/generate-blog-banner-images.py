@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.10"
+# requires-python = ">=3.13,<3.16"
 # dependencies = [
 #     "llamabot[all]",
 #     "marimo>=0.17.0",
@@ -46,7 +46,7 @@ def _(mo):
     Before you begin, ensure you have:
 
     - **OpenAI API key**: Set up your OpenAI API key (ImageBot uses DALL-E)
-    - **Python 3.10+** with llamabot installed
+    - **Python 3.13+** with llamabot installed
     - **A blog post or text content** to generate a banner for
 
     **Note**: ImageBot requires an OpenAI API key with access to DALL-E models.

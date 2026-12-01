@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.10"
+# requires-python = ">=3.13,<3.16"
 # dependencies = [
 #     "llamabot[all]",
 #     "marimo>=0.17.0",
@@ -47,7 +47,7 @@ def _(mo):
 
     - **Ollama installed and running locally**: Visit [ollama.ai](https://ollama.ai) to install
     - **Required Ollama model**: Run `ollama pull deepseek-r1:32b` (or another model that supports tool calling)
-    - **Python 3.10+** with llamabot, pandas, and numpy installed
+    - **Python 3.13+** with llamabot, pandas, and numpy installed
     - **Sample data** to analyze (or we'll create some in this guide)
 
     All llamabot models in this guide use the `ollama_chat/` prefix for local execution.
