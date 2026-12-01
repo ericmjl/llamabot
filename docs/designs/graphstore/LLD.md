@@ -124,7 +124,7 @@ CREATE REL TABLE IF NOT EXISTS Relation(
 
 ## NetworkXGraphStore
 
-Same interface, in memory, `networkx.MultiDiGraph`. `query` raises `NotImplementedError` because there is no Cypher engine. Used when Ladybug is unavailable (including Python 3.10, where current Ladybug wheels require 3.11+) and as a test double.
+Same interface, in memory, `networkx.MultiDiGraph`. `query` raises `NotImplementedError` because there is no Cypher engine. Used when Ladybug is unavailable and as a test double.
 
 ## Retrieve
 
@@ -144,11 +144,11 @@ The older `llamabot.bot.kgbot.KGBot` is unchanged (JSON triplets, not this store
 
 Optional extra `llamabot[graph]`:
 
-- `ladybug>=0.23` with environment marker `python_version >= "3.11"`
+- `ladybug>=0.23`
 - `networkx`
 - `sentence-transformers` (same default model as `LanceDBDocStore`)
 
-LlamaBot’s floor stays `>=3.10`. Ladybug 0.23 dropped 3.10; 0.16.x still allowed 3.10 but the APIs this store uses (`USE GRAPH`, vector/FTS extensions) are documented for current Ladybug. Python 3.10 users get `NetworkXGraphStore` from the same extra. CI unit tests run on 3.12/3.13.
+LlamaBot requires `>=3.13,<3.15`, which is inside Ladybug 0.23’s `>=3.11` range, so the extra installs Ladybug with no environment marker. CI unit tests run on 3.13/3.14.
 
 Ladybug, networkx, and sentence-transformers are imported lazily so `pip install .` (no extras) and the import-time benchmark do not load them.
 

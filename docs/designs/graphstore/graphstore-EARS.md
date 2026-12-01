@@ -52,7 +52,7 @@
 
 ## Packaging
 
-- [x] **GRAPH-PKG-001**: The optional extra `llamabot[graph]` shall install networkx, sentence-transformers, and Ladybug only when `python_version >= "3.11"`, without raising LlamaBot’s `requires-python` floor above 3.10.
+- [x] **GRAPH-PKG-001**: The optional extra `llamabot[graph]` shall install networkx, sentence-transformers, and Ladybug, matching LlamaBot’s `requires-python` of `>=3.13,<3.15`.
 
 ## Verification
 

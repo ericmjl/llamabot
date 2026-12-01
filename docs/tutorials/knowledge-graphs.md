@@ -12,11 +12,10 @@ Install the extra:
 pip install "llamabot[graph]"
 ```
 
-On Python 3.11 or newer this installs [LadybugDB](https://github.com/LadybugDB/ladybug)
+This installs [LadybugDB](https://github.com/LadybugDB/ladybug)
 (MIT, embedded Cypher, maintained fork of archived Kuzu) plus NetworkX and
-sentence-transformers. On Python 3.10, Ladybug is skipped because current
-Ladybug wheels require 3.11+. Use `NetworkXGraphStore` on 3.10, or upgrade
-Python to persist with Ladybug.
+sentence-transformers. Use `NetworkXGraphStore` when you want an in-memory
+store or a test double.
 
 Set a provider key through the environment. Do not paste keys into code:
 
