@@ -76,3 +76,5 @@ def test_pr_tests_matrix_covers_supported_minors() -> None:
     text = PR_TESTS_WORKFLOW.read_text(encoding="utf-8")
     assert "python-version: ['3.13', '3.14', '3.15']" in text
     assert "'3.12'" not in text
+    # pixi 0.69 rejects per-environment `platforms`; 0.85 is required for py315.
+    assert "pixi-version: v0.85.0" in text
