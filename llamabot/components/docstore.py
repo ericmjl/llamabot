@@ -247,8 +247,8 @@ class LanceDBDocStore(AbstractDocumentStore):
         try:
             import lancedb
             from lancedb.embeddings import EmbeddingFunctionRegistry, get_registry
-            from lancedb.rerankers.colbert import ColbertReranker
             from lancedb.pydantic import LanceModel, Vector
+            from lancedb.rerankers.colbert import ColbertReranker
         except ImportError:
             raise ImportError(
                 "LanceDB is required for LanceDBDocStore. "
@@ -605,7 +605,6 @@ class BM25DocStore(AbstractDocumentStore):
 
     def __post_add_documents__(self):
         """Execute code after adding documents to the store."""
-        pass
 
     def append(self, document: str):
         """Append a document to the store.
@@ -826,3 +825,754 @@ class TurboVecDocStore(AbstractDocumentStore):
         self.existing_records = []
         self.next_id = 1
         self._persist()
+
+
+def reciprocal_rank_fusion(ranked_id_lists: list[list[int]], k: int = 60) -> list[int]:
+    """Fuse ranked document-id lists with reciprocal rank fusion.
+
+    :param ranked_id_lists: Each list is document ids in rank order (best first).
+    :param k: RRF constant. 60 is the usual default.
+    :return: Document ids sorted by fused score, highest first.
+    """
+    scores: dict[int, float] = {}
+    for ranked_ids in ranked_id_lists:
+        for rank, doc_id in enumerate(ranked_ids, start=1):
+            scores[doc_id] = scores.get(doc_id, 0.0) + 1.0 / (k + rank)
+    return [item[0] for item in sorted(scores.items(), key=lambda item: -item[1])]
+
+
+def embedding_values(vector: Any) -> list[float]:
+    """Convert an embedding vector to a list of floats.
+
+    Accepts a 1-d sequence, a numpy array, or a 2-d array whose first row is
+    the vector. Stores call this so they do not depend on numpy at import time.
+
+    :param vector: Embedding produced by an encode() method.
+    :return: One-dimensional list of floats.
+    """
+    if hasattr(vector, "tolist"):
+        vector = vector.tolist()
+    if vector and isinstance(vector[0], (list, tuple)):
+        vector = vector[0]
+    return [float(value) for value in vector]
+
+
+def float_array_sql(vector: list[float]) -> str:
+    """Render a float vector as a DuckDB/SQL array literal.
+
+    :param vector: Embedding values.
+    :return: SQL array literal such as ``[0.1, 0.2]``.
+    """
+    return "[" + ", ".join(repr(float(value)) for value in vector) + "]"
+
+
+def fts5_match_query(query: str) -> str | None:
+    """Turn a free-text query into an FTS5 MATCH expression.
+
+    Tokens are quoted so punctuation in the original query cannot break MATCH
+    syntax. Tokens are OR-combined so a multi-word query still hits documents
+    that contain any of the words.
+
+    :param query: User query string.
+    :return: FTS5 MATCH string, or None when the query has no alphanumeric tokens.
+    """
+    tokens: list[str] = []
+    current: list[str] = []
+    for char in query:
+        if char.isalnum():
+            current.append(char)
+        elif current:
+            tokens.append("".join(current))
+            current = []
+    if current:
+        tokens.append("".join(current))
+    if not tokens:
+        return None
+    return " OR ".join(f'"{token}"' for token in tokens)
+
+
+def connect_sqlite_with_vec(db_path: Path) -> Any:
+    """Open a SQLite connection with the sqlite-vec extension loaded.
+
+    Tries the standard library ``sqlite3`` module first when the connection
+    exposes ``enable_load_extension``. If that build cannot load extensions,
+    falls back to ``sqlean.py`` (imported as ``sqlean``), a pip-installable
+    sqlite3 drop-in that can. Neither path requires a system SQLite or
+    Homebrew install.
+
+    :param db_path: Path to the SQLite database file.
+    :return: Open connection with sqlite-vec loaded.
+    :raises ImportError: If sqlite-vec is missing, or neither sqlite3 nor
+        sqlean.py can load extensions.
+    """
+    try:
+        import sqlite_vec
+    except ImportError as exc:
+        raise ImportError(
+            "sqlite-vec is required for SQLiteVecDocStore. "
+            "Please `pip install llamabot[sqlite-vec]` to use the SQLite vector "
+            "document store."
+        ) from exc
+
+    errors: list[str] = []
+
+    def load_on(connect_fn: Any, label: str) -> Any:
+        """Connect and load sqlite-vec, or raise if extension loading fails.
+
+        :param connect_fn: ``sqlite3.connect``-compatible callable.
+        :param label: Name used in error messages.
+        :return: Connection with sqlite-vec loaded.
+        """
+        connection = connect_fn(str(db_path))
+        if not hasattr(connection, "enable_load_extension"):
+            connection.close()
+            raise RuntimeError(
+                f"{label} has no enable_load_extension; this SQLite build "
+                "cannot load sqlite-vec"
+            )
+        connection.enable_load_extension(True)
+        sqlite_vec.load(connection)
+        connection.enable_load_extension(False)
+        return connection
+
+    import sqlite3 as stdlib_sqlite3
+
+    try:
+        return load_on(stdlib_sqlite3.connect, "stdlib sqlite3")
+    except Exception as exc:
+        errors.append(f"stdlib sqlite3: {exc}")
+
+    try:
+        import sqlean
+    except ImportError as exc:
+        errors.append(f"sqlean.py is not installed: {exc}")
+        raise ImportError(
+            "SQLiteVecDocStore needs a SQLite connection that can load "
+            "extensions (for sqlite-vec). This Python's stdlib sqlite3 cannot "
+            "load extensions, and sqlean.py is not installed. "
+            "Install with `pip install llamabot[sqlite-vec]` (includes "
+            "sqlean.py, a pip-installable sqlite3 drop-in with extension "
+            "loading). No system SQLite or Homebrew install is required. "
+            f"Details: {'; '.join(errors)}"
+        ) from exc
+
+    try:
+        return load_on(sqlean.connect, "sqlean.py")
+    except Exception as exc:
+        errors.append(f"sqlean.py: {exc}")
+        raise ImportError(
+            "SQLiteVecDocStore could not load the sqlite-vec extension with "
+            "stdlib sqlite3 or sqlean.py. "
+            "Install with `pip install llamabot[sqlite-vec]`. "
+            f"Details: {'; '.join(errors)}"
+        ) from exc
+
+
+def load_duckdb_extension(connection: Any, name: str) -> None:
+    """Load a DuckDB core extension, preferring a pip-installed wheel.
+
+    Tries, in order: ``duckdb-core-ext-{name}`` wheel path, ``LOAD {name}``
+    from configured extension directories, then ``INSTALL`` + ``LOAD`` from
+    the DuckDB extension repository.
+
+    :param connection: Open DuckDB connection.
+    :param name: Extension name such as ``vss`` or ``fts``.
+    :raises ImportError: If the extension cannot be loaded any of those ways.
+    """
+    errors: list[str] = []
+    module_name = f"duckdb_core_ext_{name}"
+    try:
+        module = __import__(module_name)
+        load_path = module.get_extension_load_path()
+        escaped = str(load_path).replace("'", "''")
+        connection.execute(f"LOAD '{escaped}'")
+        return
+    except ImportError as exc:
+        errors.append(f"{module_name} is not installed: {exc}")
+    except Exception as exc:
+        errors.append(f"LOAD from {module_name} wheel failed: {exc}")
+
+    try:
+        connection.execute(f"LOAD {name}")
+        return
+    except Exception as exc:
+        errors.append(f"LOAD {name} failed: {exc}")
+
+    try:
+        connection.execute(f"INSTALL {name}")
+        connection.execute(f"LOAD {name}")
+    except Exception as exc:
+        errors.append(f"INSTALL/LOAD {name} failed: {exc}")
+        raise ImportError(
+            f"The DuckDB {name} extension is required for DuckDBDocStore. "
+            "Install with `pip install llamabot[duckdb]`, which includes the "
+            f"duckdb-core-ext-{name} wheel so the extension does not download "
+            "at runtime when the wheel matches this DuckDB version. "
+            f"Details: {'; '.join(errors)}"
+        ) from exc
+
+
+def connect_duckdb_with_vss_fts(db_path: Path) -> Any:
+    """Open a persisted DuckDB file with VSS and FTS loaded.
+
+    Connects to an in-memory database first, loads the extensions, enables
+    experimental HNSW persistence, then ATTACHes the file. Loading VSS before
+    ATTACH is required so WAL recovery can replay an HNSW index.
+
+    :param db_path: Path to the ``.duckdb`` file.
+    :return: Connection whose current database is the attached file.
+    :raises ImportError: If duckdb or the VSS/FTS extensions cannot be loaded.
+    """
+    try:
+        import duckdb
+    except ImportError as exc:
+        raise ImportError(
+            "duckdb is required for DuckDBDocStore. "
+            "Please `pip install llamabot[duckdb]` to use the DuckDB document store."
+        ) from exc
+
+    config: dict[str, Any] = {}
+    try:
+        import duckdb_core_ext_vss
+
+        config["extension_directories"] = [duckdb_core_ext_vss.get_extensions_dir()]
+    except ImportError:
+        pass
+
+    if config:
+        connection = duckdb.connect(":memory:", config=config)
+    else:
+        connection = duckdb.connect(":memory:")
+
+    load_duckdb_extension(connection, "vss")
+    load_duckdb_extension(connection, "fts")
+    connection.execute("SET hnsw_enable_experimental_persistence = true")
+
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    path_sql = Path(db_path).resolve().as_posix().replace("'", "''")
+    connection.execute(f"ATTACH '{path_sql}' AS docstore")
+    connection.execute("USE docstore")
+    return connection
+
+
+class SQLiteVecDocStore(AbstractDocumentStore):
+    """A document store backed by SQLite with sqlite-vec and FTS5.
+
+    Documents live in a regular table. Keyword search uses SQLite FTS5 (BM25).
+    Vector search uses sqlite-vec ``vec0``. retrieve() fuses the two ranked
+    lists with reciprocal rank fusion. The store persists to a single ``.db``
+    file under ``storage_path``.
+
+    :param table_name: Name used for the database file. Slugified like LanceDB.
+    :param storage_path: Directory that holds the ``.db`` file.
+    :param embedding_model: Sentence-transformers model name for embeddings.
+    :raises ImportError: If sqlite-vec, sentence-transformers, or a SQLite
+        connection that can load extensions is unavailable.
+    """
+
+    def __init__(
+        self,
+        table_name: str,
+        storage_path: Path = Path.home() / ".llamabot" / "sqlite_vec",
+        embedding_model: str = "minishlab/potion-base-8M",
+    ):
+        try:
+            import sqlite_vec  # noqa: F401
+        except ImportError as exc:
+            raise ImportError(
+                "sqlite-vec is required for SQLiteVecDocStore. "
+                "Please `pip install llamabot[sqlite-vec]` to use the SQLite "
+                "vector document store."
+            ) from exc
+
+        try:
+            self.embedder = shared_sentence_transformer(embedding_model)
+        except ImportError as exc:
+            raise ImportError(
+                "sentence-transformers is required for SQLiteVecDocStore. "
+                "Please `pip install llamabot[sqlite-vec]` to use the SQLite "
+                "vector document store."
+            ) from exc
+
+        self.embedding_model_name = embedding_model
+        self.dim = int(self.embedder.get_sentence_embedding_dimension())
+
+        table_name = slugify.slugify(table_name, separator="-")
+        self.table_name = table_name
+        self.storage_path = Path(storage_path)
+        self.storage_path.mkdir(parents=True, exist_ok=True)
+        self.db_path = self.storage_path / f"{table_name}.db"
+        self.db = connect_sqlite_with_vec(self.db_path)
+        from sqlite_vec import serialize_float32
+
+        self.serialize_float32 = serialize_float32
+        self.create_schema()
+        self.existing_records = [
+            row[0]
+            for row in self.db.execute("SELECT document FROM documents").fetchall()
+        ]
+
+    def create_schema(self) -> None:
+        """Create the documents, FTS5, and vec0 tables if they do not exist."""
+        self.db.execute("""
+            CREATE TABLE IF NOT EXISTS documents (
+                id INTEGER PRIMARY KEY,
+                document TEXT NOT NULL
+            )
+            """)
+        self.db.execute("""
+            CREATE VIRTUAL TABLE IF NOT EXISTS documents_fts
+            USING fts5(document, content='documents', content_rowid='id')
+            """)
+        self.db.execute(f"""
+            CREATE VIRTUAL TABLE IF NOT EXISTS documents_vec
+            USING vec0(embedding float[{self.dim}])
+            """)
+        self.db.execute("""
+            CREATE TRIGGER IF NOT EXISTS documents_ai AFTER INSERT ON documents BEGIN
+                INSERT INTO documents_fts(rowid, document)
+                VALUES (new.id, new.document);
+            END
+            """)
+        self.db.execute("""
+            CREATE TRIGGER IF NOT EXISTS documents_ad AFTER DELETE ON documents BEGIN
+                INSERT INTO documents_fts(documents_fts, rowid, document)
+                VALUES ('delete', old.id, old.document);
+            END
+            """)
+        self.db.commit()
+
+    def embed_texts(self, texts: list[str]) -> list[list[float]]:
+        """Embed texts with the configured sentence-transformer.
+
+        :param texts: Documents or queries to embed.
+        :return: One float vector per input text.
+        """
+        encoded = self.embedder.encode(
+            texts, convert_to_numpy=True, show_progress_bar=False
+        )
+        if hasattr(encoded, "tolist"):
+            encoded = encoded.tolist()
+        if encoded and isinstance(encoded[0], (int, float)):
+            return [embedding_values(encoded)]
+        return [embedding_values(row) for row in encoded]
+
+    def __contains__(self, other: str) -> bool:
+        """Check whether a document is in the store.
+
+        :param other: The document to search for.
+        :return: True if the document is in the store.
+        """
+        return other in self.existing_records
+
+    def append(self, document: str) -> None:
+        """Append a document to the store.
+
+        :param document: The document to append.
+        """
+        self.extend([document])
+
+    def extend(self, documents: list[str]) -> None:
+        """Extend the store with a list of documents.
+
+        :param documents: The documents to append.
+        """
+        new_docs = [
+            document for document in documents if document not in self.existing_records
+        ]
+        if not new_docs:
+            return
+        vectors = self.embed_texts(new_docs)
+        cursor = self.db.cursor()
+        for document, vector in zip(new_docs, vectors):
+            cursor.execute("INSERT INTO documents (document) VALUES (?)", (document,))
+            doc_id = cursor.lastrowid
+            cursor.execute(
+                "INSERT INTO documents_vec (rowid, embedding) VALUES (?, ?)",
+                (doc_id, self.serialize_float32(vector)),
+            )
+            self.existing_records.append(document)
+        self.db.commit()
+
+    def vector_ranked_ids(self, query: str, n_results: int) -> list[int]:
+        """Return document ids ranked by sqlite-vec distance.
+
+        :param query: Query text.
+        :param n_results: Maximum number of ids to return.
+        :return: Document ids, nearest first.
+        """
+        packed = self.serialize_float32(self.embed_texts([query])[0])
+        rows = self.db.execute(
+            """
+            SELECT rowid
+            FROM documents_vec
+            WHERE embedding MATCH ?
+            ORDER BY distance
+            LIMIT ?
+            """,
+            (packed, n_results),
+        ).fetchall()
+        return [row[0] for row in rows]
+
+    def keyword_ranked_ids(self, query: str, n_results: int) -> list[int]:
+        """Return document ids ranked by FTS5 BM25.
+
+        :param query: Query text.
+        :param n_results: Maximum number of ids to return.
+        :return: Document ids, best BM25 first.
+        """
+        match = fts5_match_query(query)
+        if match is None:
+            return []
+        try:
+            rows = self.db.execute(
+                """
+                SELECT rowid
+                FROM documents_fts
+                WHERE documents_fts MATCH ?
+                ORDER BY rank
+                LIMIT ?
+                """,
+                (match, n_results),
+            ).fetchall()
+        except Exception:
+            return []
+        return [row[0] for row in rows]
+
+    def documents_for_ids(self, ids: list[int]) -> list[str]:
+        """Load document text for ids, preserving the given order.
+
+        :param ids: Document ids.
+        :return: Document strings for ids that still exist.
+        """
+        if not ids:
+            return []
+        placeholders = ",".join("?" * len(ids))
+        rows = self.db.execute(
+            f"SELECT id, document FROM documents WHERE id IN ({placeholders})",
+            ids,
+        ).fetchall()
+        by_id = {row[0]: row[1] for row in rows}
+        return [by_id[doc_id] for doc_id in ids if doc_id in by_id]
+
+    def retrieve(self, query: str, n_results: int = 10) -> list[str]:
+        """Retrieve documents with hybrid BM25 + vector search fused by RRF.
+
+        :param query: The query to use to retrieve documents.
+        :param n_results: The number of results to retrieve.
+        :return: A list of documents ranked by fused relevance.
+        """
+        if not self.existing_records:
+            return []
+        candidate_n = max(n_results, 10)
+        vector_ids = self.vector_ranked_ids(query, candidate_n)
+        keyword_ids = self.keyword_ranked_ids(query, candidate_n)
+        fused = reciprocal_rank_fusion([vector_ids, keyword_ids])
+        if not fused:
+            fused = vector_ids or keyword_ids
+        return self.documents_for_ids(fused[:n_results])
+
+    def reset(self) -> None:
+        """Reset the document store, clearing all data."""
+        self.db.execute("DROP TRIGGER IF EXISTS documents_ai")
+        self.db.execute("DROP TRIGGER IF EXISTS documents_ad")
+        self.db.execute("DROP TABLE IF EXISTS documents_fts")
+        self.db.execute("DROP TABLE IF EXISTS documents_vec")
+        self.db.execute("DROP TABLE IF EXISTS documents")
+        self.db.commit()
+        self.create_schema()
+        self.existing_records = []
+
+    def close(self) -> None:
+        """Close the SQLite connection."""
+        if self.db is not None:
+            self.db.close()
+            self.db = None
+
+
+class DuckDBDocStore(AbstractDocumentStore):
+    """A document store backed by DuckDB with VSS (HNSW) and FTS.
+
+    Documents, embeddings, BM25 (FTS extension), and an HNSW index live in a
+    single ``.duckdb`` file. retrieve() fuses BM25 and vector rankings with
+    reciprocal rank fusion. HNSW persistence uses DuckDB's experimental flag
+    ``hnsw_enable_experimental_persistence``.
+
+    :param table_name: Name used for the database file. Slugified like LanceDB.
+    :param storage_path: Directory that holds the ``.duckdb`` file.
+    :param embedding_model: Sentence-transformers model name for embeddings.
+    :raises ImportError: If duckdb, sentence-transformers, or the VSS/FTS
+        extensions are unavailable.
+    """
+
+    def __init__(
+        self,
+        table_name: str,
+        storage_path: Path = Path.home() / ".llamabot" / "duckdb",
+        embedding_model: str = "minishlab/potion-base-8M",
+    ):
+        try:
+            import duckdb  # noqa: F401
+        except ImportError as exc:
+            raise ImportError(
+                "duckdb is required for DuckDBDocStore. "
+                "Please `pip install llamabot[duckdb]` to use the DuckDB document store."
+            ) from exc
+
+        try:
+            self.embedder = shared_sentence_transformer(embedding_model)
+        except ImportError as exc:
+            raise ImportError(
+                "sentence-transformers is required for DuckDBDocStore. "
+                "Please `pip install llamabot[duckdb]` to use the DuckDB "
+                "document store."
+            ) from exc
+
+        self.embedding_model_name = embedding_model
+        self.dim = int(self.embedder.get_sentence_embedding_dimension())
+        self.fts_incremental = False
+
+        table_name = slugify.slugify(table_name, separator="-")
+        self.table_name = table_name
+        self.storage_path = Path(storage_path)
+        self.storage_path.mkdir(parents=True, exist_ok=True)
+        self.db_path = self.storage_path / f"{table_name}.duckdb"
+        self.connection = connect_duckdb_with_vss_fts(self.db_path)
+        self.create_schema()
+        rows = self.connection.execute("SELECT document FROM documents").fetchall()
+        self.existing_records = [row[0] for row in rows]
+        max_id = self.connection.execute(
+            "SELECT COALESCE(MAX(id), 0) FROM documents"
+        ).fetchone()[0]
+        self.next_id = int(max_id) + 1
+
+    def create_schema(self) -> None:
+        """Create the documents table and search indexes if they do not exist."""
+        self.connection.execute(f"""
+            CREATE TABLE IF NOT EXISTS documents (
+                id INTEGER PRIMARY KEY,
+                document VARCHAR NOT NULL,
+                embedding FLOAT[{self.dim}]
+            )
+            """)
+        self.ensure_hnsw_index()
+        self.ensure_fts_index()
+
+    def ensure_hnsw_index(self) -> None:
+        """Create the HNSW index when VSS allows it."""
+        try:
+            self.connection.execute(
+                "CREATE INDEX IF NOT EXISTS documents_hnsw "
+                "ON documents USING HNSW (embedding)"
+            )
+        except Exception:
+            pass
+
+    def fts_schema_exists(self) -> bool:
+        """Return whether the FTS schema for the documents table exists.
+
+        :return: True if ``fts_main_documents`` is present.
+        """
+        try:
+            rows = self.connection.execute(
+                "SELECT schema_name FROM duckdb_schemas() "
+                "WHERE schema_name = 'fts_main_documents'"
+            ).fetchall()
+        except Exception:
+            return False
+        return bool(rows)
+
+    def ensure_fts_index(self) -> None:
+        """Create the FTS index, preferring incremental maintenance."""
+        if self.fts_schema_exists():
+            self.fts_incremental = True
+            return
+        try:
+            self.connection.execute(
+                "PRAGMA create_fts_index("
+                "'documents', 'id', 'document', overwrite=1, incremental=1)"
+            )
+            self.fts_incremental = True
+        except Exception:
+            try:
+                self.connection.execute(
+                    "PRAGMA create_fts_index("
+                    "'documents', 'id', 'document', overwrite=1)"
+                )
+            except Exception:
+                pass
+            self.fts_incremental = False
+
+    def refresh_fts_index(self) -> None:
+        """Rebuild the FTS index when incremental maintenance is unavailable."""
+        if self.fts_incremental:
+            return
+        try:
+            self.connection.execute(
+                "PRAGMA create_fts_index('documents', 'id', 'document', overwrite=1)"
+            )
+        except Exception:
+            pass
+
+    def embed_texts(self, texts: list[str]) -> list[list[float]]:
+        """Embed texts with the configured sentence-transformer.
+
+        :param texts: Documents or queries to embed.
+        :return: One float vector per input text.
+        """
+        encoded = self.embedder.encode(
+            texts, convert_to_numpy=True, show_progress_bar=False
+        )
+        if hasattr(encoded, "tolist"):
+            encoded = encoded.tolist()
+        if encoded and isinstance(encoded[0], (int, float)):
+            return [embedding_values(encoded)]
+        return [embedding_values(row) for row in encoded]
+
+    def __contains__(self, other: str) -> bool:
+        """Check whether a document is in the store.
+
+        :param other: The document to search for.
+        :return: True if the document is in the store.
+        """
+        return other in self.existing_records
+
+    def append(self, document: str) -> None:
+        """Append a document to the store.
+
+        :param document: The document to append.
+        """
+        self.extend([document])
+
+    def extend(self, documents: list[str]) -> None:
+        """Extend the store with a list of documents.
+
+        :param documents: The documents to append.
+        """
+        new_docs = [
+            document for document in documents if document not in self.existing_records
+        ]
+        if not new_docs:
+            return
+        vectors = self.embed_texts(new_docs)
+        for document, vector in zip(new_docs, vectors):
+            vec_sql = float_array_sql(vector)
+            self.connection.execute(
+                f"""
+                INSERT INTO documents (id, document, embedding)
+                VALUES (?, ?, {vec_sql}::FLOAT[{self.dim}])
+                """,
+                [self.next_id, document],
+            )
+            self.next_id += 1
+            self.existing_records.append(document)
+        self.ensure_hnsw_index()
+        self.refresh_fts_index()
+
+    def vector_ranked_ids(self, query: str, n_results: int) -> list[int]:
+        """Return document ids ranked by embedding distance.
+
+        :param query: Query text.
+        :param n_results: Maximum number of ids to return.
+        :return: Document ids, nearest first.
+        """
+        vector = self.embed_texts([query])[0]
+        vec_sql = float_array_sql(vector)
+        rows = self.connection.execute(f"""
+            SELECT id
+            FROM documents
+            ORDER BY array_distance(embedding, {vec_sql}::FLOAT[{self.dim}])
+            LIMIT {int(n_results)}
+            """).fetchall()
+        return [int(row[0]) for row in rows]
+
+    def keyword_ranked_ids(self, query: str, n_results: int) -> list[int]:
+        """Return document ids ranked by DuckDB FTS BM25.
+
+        :param query: Query text.
+        :param n_results: Maximum number of ids to return.
+        :return: Document ids, best BM25 first.
+        """
+        if not self.fts_schema_exists():
+            return []
+        try:
+            rows = self.connection.execute(
+                """
+                SELECT id, fts_main_documents.match_bm25(id, $1) AS score
+                FROM documents
+                WHERE score IS NOT NULL
+                ORDER BY score DESC
+                LIMIT $2
+                """,
+                [query, n_results],
+            ).fetchall()
+        except Exception:
+            try:
+                rows = self.connection.execute(
+                    """
+                    SELECT id, fts_main_documents.match_bm25(id, ?) AS score
+                    FROM documents
+                    WHERE score IS NOT NULL
+                    ORDER BY score DESC
+                    LIMIT ?
+                    """,
+                    [query, n_results],
+                ).fetchall()
+            except Exception:
+                return []
+        return [int(row[0]) for row in rows]
+
+    def documents_for_ids(self, ids: list[int]) -> list[str]:
+        """Load document text for ids, preserving the given order.
+
+        :param ids: Document ids.
+        :return: Document strings for ids that still exist.
+        """
+        if not ids:
+            return []
+        placeholders = ",".join(str(int(doc_id)) for doc_id in ids)
+        rows = self.connection.execute(
+            f"SELECT id, document FROM documents WHERE id IN ({placeholders})"
+        ).fetchall()
+        by_id = {int(row[0]): row[1] for row in rows}
+        return [by_id[doc_id] for doc_id in ids if doc_id in by_id]
+
+    def retrieve(self, query: str, n_results: int = 10) -> list[str]:
+        """Retrieve documents with hybrid BM25 + vector search fused by RRF.
+
+        :param query: The query to use to retrieve documents.
+        :param n_results: The number of results to retrieve.
+        :return: A list of documents ranked by fused relevance.
+        """
+        if not self.existing_records:
+            return []
+        candidate_n = max(n_results, 10)
+        vector_ids = self.vector_ranked_ids(query, candidate_n)
+        keyword_ids = self.keyword_ranked_ids(query, candidate_n)
+        fused = reciprocal_rank_fusion([vector_ids, keyword_ids])
+        if not fused:
+            fused = vector_ids or keyword_ids
+        return self.documents_for_ids(fused[:n_results])
+
+    def reset(self) -> None:
+        """Reset the document store, clearing all data."""
+        try:
+            self.connection.execute("PRAGMA drop_fts_index('documents')")
+        except Exception:
+            pass
+        self.connection.execute("DROP INDEX IF EXISTS documents_hnsw")
+        self.connection.execute("DROP TABLE IF EXISTS documents")
+        self.fts_incremental = False
+        self.create_schema()
+        self.existing_records = []
+        self.next_id = 1
+
+    def close(self) -> None:
+        """Checkpoint and close the DuckDB connection."""
+        if self.connection is not None:
+            try:
+                self.connection.execute("CHECKPOINT")
+            except Exception:
+                pass
+            self.connection.close()
+            self.connection = None

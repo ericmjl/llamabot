@@ -11,7 +11,6 @@ import subprocess
 import sys
 import time
 
-
 MAX_BARE_IMPORT = 0.5
 MAX_SIMPLEBOT_IMPORT = 1.0
 
@@ -140,10 +139,18 @@ def test_experiment_symbols():
 
 
 def test_docstore_symbols():
-    from llamabot import BM25DocStore, LanceDBDocStore, TurboVecDocStore
+    from llamabot import (
+        BM25DocStore,
+        DuckDBDocStore,
+        LanceDBDocStore,
+        SQLiteVecDocStore,
+        TurboVecDocStore,
+    )
 
     assert BM25DocStore is not None
+    assert DuckDBDocStore is not None
     assert LanceDBDocStore is not None
+    assert SQLiteVecDocStore is not None
     assert TurboVecDocStore is not None
 
 

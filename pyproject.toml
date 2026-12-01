@@ -116,7 +116,9 @@ llamabot = "llamabot.cli:app"
 [project.optional-dependencies]
 # Feature-specific extras — install only what you need.
 #   pip install llamabot[agent]   — agent bots with tool orchestration
-#   pip install llamabot[rag]     — RAG pipelines (includes turbovec, lancedb)
+#   pip install llamabot[rag]     — RAG pipelines (lancedb, turbovec, sqlite-vec, duckdb)
+#   pip install llamabot[sqlite-vec] — SQLite FTS5 + sqlite-vec hybrid store
+#   pip install llamabot[duckdb]  — DuckDB VSS + FTS hybrid store
 #   pip install llamabot[mcp]     — MCP (Model Context Protocol) integration
 #   pip install llamabot[tools]   — built-in agent tools (web search, scraping)
 #   pip install llamabot[image]   — image generation bot
@@ -161,6 +163,14 @@ rag = [
     "rerankers",
     "sentence-transformers",
     "turbovec",
+    "sqlite-vec>=0.1.9",
+    "sqlean.py",
+    "duckdb==1.5.6; python_version < '3.11'",
+    "duckdb-core-ext-vss==1.5.6; python_version < '3.11'",
+    "duckdb-core-ext-fts==1.5.6; python_version < '3.11'",
+    "duckdb==2.0.1; python_version >= '3.11'",
+    "duckdb-core-ext-vss==2.0.1; python_version >= '3.11'",
+    "duckdb-core-ext-fts==2.0.1; python_version >= '3.11'",
 ]
 tools = [
     "beautifulsoup4",
@@ -187,6 +197,20 @@ all = [
 turbovec = [
     "turbovec",
     "sentence-transformers",
+]
+sqlite-vec = [
+    "sqlite-vec>=0.1.9",
+    "sqlean.py",
+    "sentence-transformers",
+]
+duckdb = [
+    "sentence-transformers",
+    "duckdb==1.5.6; python_version < '3.11'",
+    "duckdb-core-ext-vss==1.5.6; python_version < '3.11'",
+    "duckdb-core-ext-fts==1.5.6; python_version < '3.11'",
+    "duckdb==2.0.1; python_version >= '3.11'",
+    "duckdb-core-ext-vss==2.0.1; python_version >= '3.11'",
+    "duckdb-core-ext-fts==2.0.1; python_version >= '3.11'",
 ]
 
 [dependency-groups]

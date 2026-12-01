@@ -2,7 +2,7 @@
 
 **Created**: 2026-03-28
 
-**Last updated**: 2026-03-28 — Design docs use one folder per bot under `designs/` (e.g. SimpleBot, StructuredBot, ToolBot, QueryBot, AgentBot). Decision 3: sync routing uses `ToolBot.__call__`; async routing uses `AsyncToolBot.__call__` (`acompletion`). See [AgentBot LLD](designs/agentbot/LLD.md).
+**Last updated**: 2026-12-01 — Embedded `SQLiteVecDocStore` and `DuckDBDocStore` added; see [document store LLD](designs/docstore/LLD.md). Design docs use one folder per bot under `designs/` (e.g. SimpleBot, StructuredBot, ToolBot, QueryBot, AgentBot). Decision 3: sync routing uses `ToolBot.__call__`; async routing uses `AsyncToolBot.__call__` (`acompletion`). See [AgentBot LLD](designs/agentbot/LLD.md).
 
 ## Problem Statement
 
@@ -87,6 +87,7 @@ Cross-cutting infrastructure (each has its own LLD under `designs/<feature>/`):
 
 - [Release pipeline — PR-based, ruleset-compatible (LLD)](designs/release-pipeline/LLD.md)
 - [Git CLI worktree-safe path resolution (LLD)](designs/git-cli/LLD.md)
+- [Embedded document stores — SQLite-vec and DuckDB (LLD)](designs/docstore/LLD.md)
 - [Unified chat memory (topic note)](design/unified_chat_memory.md)
 - [Observability (topic note)](design/observability.md)
 - [Log viewer (topic note)](design/log_viewer.md)
