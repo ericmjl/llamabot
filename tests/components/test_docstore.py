@@ -3,12 +3,92 @@
 import tempfile
 from pathlib import Path
 
+import pyarrow as pa
 import pytest
+from lancedb.rerankers.base import Reranker
 
 from llamabot.components.docstore import (
     BM25DocStore,
     LanceDBDocStore,
 )
+
+
+class IdentityReranker(Reranker):
+    """Pass-through LanceDB reranker that does not load ColBERT weights.
+
+    Independently solved pixi test environments can pull a transformers
+    version whose ``PreTrainedModel`` expects ``all_tied_weights_keys``,
+    which ``ColBERTModel`` does not define. Unit tests also must not
+    download embedding models.
+
+    :param column: Document column name, matching ColbertReranker.
+    """
+
+    def __init__(self, column: str = "document", **kwargs):
+        super().__init__(return_score="relevance")
+        self.column = column
+
+    def attach_relevance_score(self, results: pa.Table) -> pa.Table:
+        """Add a dummy ``_relevance_score`` column when LanceDB expects one.
+
+        :param results: Arrow table of search hits.
+        :return: The same table, with a relevance column if missing.
+        """
+        if "_relevance_score" in results.column_names:
+            return results
+        scores = pa.array([1.0] * len(results), type=pa.float32())
+        return results.append_column("_relevance_score", scores)
+
+    def rerank_vector(self, query: str, vector_results: pa.Table) -> pa.Table:
+        """Return vector hits unchanged aside from a dummy relevance score.
+
+        :param query: Original search query (unused).
+        :param vector_results: Vector search hits.
+        :return: ``vector_results`` with a relevance column.
+        """
+        return self.attach_relevance_score(vector_results)
+
+    def rerank_fts(self, query: str, fts_results: pa.Table) -> pa.Table:
+        """Return full-text hits unchanged aside from a dummy relevance score.
+
+        :param query: Original search query (unused).
+        :param fts_results: Full-text search hits.
+        :return: ``fts_results`` with a relevance column.
+        """
+        return self.attach_relevance_score(fts_results)
+
+    def rerank_hybrid(
+        self, query: str, vector_results: pa.Table, fts_results: pa.Table
+    ) -> pa.Table:
+        """Merge vector and FTS hits without loading a reranker model.
+
+        :param query: Original search query (unused).
+        :param vector_results: Vector search hits.
+        :param fts_results: Full-text search hits.
+        :return: Deduplicated combined hits with a relevance column.
+        """
+        combined = self.merge_results(vector_results, fts_results)
+        return self.attach_relevance_score(combined)
+
+
+@pytest.fixture(autouse=True)
+def identity_colbert_reranker(monkeypatch):
+    """Patch ColbertReranker so LanceDBDocStore tests skip model download.
+
+    :param monkeypatch: Pytest monkeypatch fixture.
+    """
+    import lancedb.rerankers.colbert as colbert_module
+
+    monkeypatch.setattr(colbert_module, "ColbertReranker", IdentityReranker)
+
+
+def test_identity_reranker_adds_relevance_score():
+    """IdentityReranker must add a relevance column without loading ColBERT."""
+    table = pa.table({"document": ["alpha", "beta"]})
+    reranker = IdentityReranker()
+    ranked = reranker.rerank_vector("query", table)
+    assert "_relevance_score" in ranked.column_names
+    assert len(ranked) == 2
 
 
 @pytest.fixture(scope="module")

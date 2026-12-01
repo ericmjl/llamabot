@@ -94,7 +94,9 @@ dependencies = [
     "typer>=0.15.3",
     "numpydoc", # Temporarily added on 2025-05-10 to fix LiteLLM's omission of this dependency.
 ]
-requires-python = ">=3.13,<3.16"
+# 3.15 is excluded: litellm 1.82.6 depends on fastuuid, whose PyO3 0.26
+# build rejects interpreters newer than 3.14.
+requires-python = ">=3.13,<3.15"
 description = "A Pythonic interface to LLMs."
 readme = "README.md"
 classifiers = [
@@ -102,7 +104,6 @@ classifiers = [
     "Programming Language :: Python :: 3 :: Only",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
-    "Programming Language :: Python :: 3.15",
 ]
 
 [project.urls]
@@ -247,9 +248,6 @@ python = "3.13.*"
 [tool.pixi.feature.py314.dependencies]
 python = "3.14.*"
 
-[tool.pixi.feature.py315.dependencies]
-python = "3.15.*"
-
 [tool.pixi.environments]
 default = ["py313", "tests", "devtools", "docs", "notebooks", "rag", "agent", "cli"]
 docs = ["py313", "docs"]
@@ -257,13 +255,9 @@ notebooks = ["py313", "notebooks", "rag", "agent"] # for those who just want to 
 bare = ["py313", "devtools"]
 py313 = ["py313", "tests"]
 py314 = ["py314", "tests"]
-# torch 2.15.0 ships cp315 wheels for manylinux, Windows, and macOS 14+ ARM,
-# but not osx-64 or macosx_13, so the 3.15 test env is limited to platforms
-# that can actually resolve the RAG extra (sentence-transformers -> torch).
-py315 = { features = ["py315", "tests"], platforms = ["linux-64", "linux-aarch64", "win-64"] }
 
 [tool.pixi.dependencies]
-python = ">=3.13,<3.16"
+python = ">=3.13,<3.15"
 python-multipart = "*"
 numpydoc = ">=1.8.0,<2"
 python-frontmatter = ">=1.1.0,<2"

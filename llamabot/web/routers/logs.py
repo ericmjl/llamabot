@@ -61,8 +61,9 @@ async def get_logs(
         else:
             logger.warning(f"No prompts found for function name: {function_name}")
             return templates.TemplateResponse(
+                request,
                 "logs/index.html",
-                {"request": request, "logs": []},
+                {"logs": []},
             )
 
     logs = query.all()
@@ -115,8 +116,9 @@ async def get_logs(
     prompts = [{"function_name": fn, "count": count} for fn, count in prompt_functions]
 
     return templates.TemplateResponse(
+        request,
         "logs/index.html",
-        {"request": request, "logs": log_data, "prompts": prompts},
+        {"logs": log_data, "prompts": prompts},
     )
 
 
@@ -191,8 +193,9 @@ async def get_filtered_logs(
         )
 
     return templates.TemplateResponse(
+        request,
         "logs/log_tbody.html",
-        {"request": request, "logs": log_data},
+        {"logs": log_data},
     )
 
 
@@ -234,9 +237,9 @@ async def get_log(
                 message["tool_calls"] = []
 
     return templates.TemplateResponse(
+        request,
         "logs/log_details.html",
         {
-            "request": request,
             "log": {
                 "id": log.id,
                 "object_name": log.object_name,
@@ -273,9 +276,9 @@ async def expand_log(log_id: int, request: Request, db: DbSession):
                 message["prompt_template"] = prompt.template
 
     return templates.TemplateResponse(
+        request,
         "logs/message_log.html",
         {
-            "request": request,
             "log": {
                 "id": log.id,
                 "message_log": message_log,
@@ -305,9 +308,9 @@ async def collapse_log(log_id: int, request: Request, db: DbSession):
                 message["prompt_template"] = prompt.template
 
     return templates.TemplateResponse(
+        request,
         "logs/message_log.html",
         {
-            "request": request,
             "log": {
                 "id": log.id,
                 "message_log": message_log,
@@ -339,9 +342,9 @@ async def rate_log(
 
     # Return just the updated rating buttons
     return templates.TemplateResponse(
+        request,
         "logs/rating_buttons.html",
         {
-            "request": request,
             "log_id": log_id,
             "rating": rating,
         },

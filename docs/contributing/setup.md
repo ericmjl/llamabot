@@ -9,7 +9,7 @@ Before you begin, make sure you have:
 - **pixi** installed ([installation instructions](https://pixi.sh/latest/))
 
 !!! note "Python Installation"
-    You don't need to install Python separately. Pixi will manage the Python version for you (this project requires Python 3.13-3.15).
+    You don't need to install Python separately. Pixi will manage the Python version for you (this project requires Python 3.13 or 3.14).
 
 ## Initial Setup
 
@@ -187,7 +187,7 @@ Pixi environments are organized by features (defined in `pyproject.toml`):
 - **docs** - Documentation tools (mkdocs, etc.)
 - **notebooks** - Notebook dependencies (ollama, etc.)
 - **bare** - Minimal environment (devtools only)
-- **py313 / py314 / py315** - Test environments pinned to Python 3.13, 3.14, and 3.15
+- **py313 / py314** - Test environments pinned to Python 3.13 and 3.14
 
 ## Common Tasks
 

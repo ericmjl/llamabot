@@ -23,10 +23,16 @@ templates = Jinja2Templates(directory=str(Path(__file__).parent.parent / "templa
 
 @router.get("/details", response_class=HTMLResponse)
 async def get_experiment_details(
+    request: Request,
     experiment_name: str,
     db: Session = Depends(get_db),
 ):
-    """Get details for a specific experiment."""
+    """Get details for a specific experiment.
+
+    :param request: The FastAPI request object.
+    :param experiment_name: Name of the experiment to display.
+    :param db: Database session dependency.
+    """
     # Query all runs for this experiment
     runs = (
         db.query(Runs)
@@ -67,9 +73,9 @@ async def get_experiment_details(
         )
 
     return templates.TemplateResponse(
+        request,
         "experiment_details.html",
         {
-            "request": {},
             "experiment_name": experiment_name,
             "runs": processed_runs,
             "metrics_columns": sorted(list(metrics_set)),
@@ -113,6 +119,7 @@ async def experiments_index(request: Request, db: Session = Depends(get_db)):
     )
     experiments_list = [{"name": exp.name, "count": exp.count} for exp in experiments]
     return templates.TemplateResponse(
+        request,
         "experiments/index.html",
-        {"request": request, "experiments": experiments_list},
+        {"experiments": experiments_list},
     )
