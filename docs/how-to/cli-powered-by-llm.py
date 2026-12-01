@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.10"
+# requires-python = ">=3.13,<3.16"
 # dependencies = [
 #     "llamabot[all]",
 #     "marimo>=0.17.0",
@@ -47,7 +47,7 @@ def _(mo):
 
     - **Ollama installed and running locally**: Visit [ollama.ai](https://ollama.ai) to install
     - **Required Ollama model**: Run `ollama pull gemma3n:latest` (or another model that supports structured outputs)
-    - **Python 3.10+** with llamabot installed
+    - **Python 3.13+** with llamabot installed
     - **A git repository** to test the CLI with
 
     All llamabot models in this guide use the `ollama_chat/` prefix for local execution.

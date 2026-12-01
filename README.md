@@ -7,6 +7,8 @@ All models supported by [LiteLLM](https://github.com/BerriAI/litellm) are suppor
 
 ## Install LlamaBot
 
+LlamaBot requires Python 3.13, 3.14, or 3.15.
+
 To install LlamaBot:
 
 ```python

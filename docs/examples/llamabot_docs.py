@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.12"
+# requires-python = ">=3.13,<3.16"
 # dependencies = [
 #     "anthropic==0.52.2",
 #     "lancedb==0.23.0",

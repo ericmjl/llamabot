@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.10"
+# requires-python = ">=3.13,<3.16"
 # dependencies = [
 #     "llamabot[all]",
 #     "marimo>=0.17.0",
@@ -48,7 +48,7 @@ def _(mo):
     - **Required Ollama models**:
       - `ollama pull deepseek-ocr` (for OCR text extraction)
       - `ollama pull gemma3n:latest` (for structured output, or another model that supports structured outputs)
-    - **Python 3.10+** with llamabot and pdf2image installed
+    - **Python 3.13+** with llamabot and pdf2image installed
     - **A receipt PDF or image** to process (or use the example provided)
 
     All llamabot models in this guide use the `ollama/` or `ollama_chat/` prefix for local execution.

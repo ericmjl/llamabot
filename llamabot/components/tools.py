@@ -683,7 +683,7 @@ DEFAULT_TOOLS = [today_date, respond_to_user, return_object_to_user, inspect_glo
 def write_and_execute_script(
     code: str,
     dependencies_str: str = "",
-    python_version: str = ">=3.11",
+    python_version: str = ">=3.13",
 ) -> Dict[str, Any]:
     """Write and execute a Python script in a secure sandbox.
     Dependencies should be specified as a comma-separated string, e.g. "requests,beautifulsoup4".
@@ -692,7 +692,7 @@ def write_and_execute_script(
 
     :param code: The Python code to execute
     :param dependencies_str: Comma-separated string of pip dependencies
-    :param python_version: Python version requirement. Should look like ">=3.11"
+    :param python_version: Python version requirement. Should look like ">=3.13"
     :return: Dictionary containing script execution results
     """
     from llamabot.components.sandbox import ScriptExecutor, ScriptMetadata

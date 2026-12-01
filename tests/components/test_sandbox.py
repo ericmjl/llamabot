@@ -14,7 +14,7 @@ pytestmark = pytest.mark.requires_docker
 def script_metadata():
     """Create a test script metadata instance."""
     return ScriptMetadata(
-        requires_python=">=3.11",
+        requires_python=">=3.13",
         dependencies=["requests<3"],
         auth="test-auth",
         purpose="test script",
