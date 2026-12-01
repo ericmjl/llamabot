@@ -75,7 +75,7 @@ artifacts = [
 
 [project]
 name = "llamabot"
-version = "0.19.19"
+version = "0.19.20"
 # Runtime dependencies below — only truly core deps live here.
 # Heavy/feature-specific deps are in [project.optional-dependencies].
 dependencies = [
