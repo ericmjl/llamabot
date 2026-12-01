@@ -1435,8 +1435,8 @@ class DuckDBDocStore(AbstractDocumentStore):
         """Return whether INSERT/DELETE triggers keep the FTS index in sync.
 
         DuckDB 2.x ``create_fts_index(..., incremental=1)`` installs ``__fts_...``
-        triggers on the documents table. A static index (DuckDB 1.5.6, or
-        incremental=1 that did not create triggers) has an ``fts_main_documents``
+        triggers on the documents table. A static index (incremental create
+        failed, or an older file without triggers) has an ``fts_main_documents``
         schema but no such triggers. Presence of the schema alone is not enough.
 
         :return: True when FTS incremental triggers exist on ``documents``.
@@ -1482,7 +1482,7 @@ class DuckDBDocStore(AbstractDocumentStore):
 
         An existing ``fts_main_documents`` schema is treated as incremental only
         when INSERT triggers actually exist. Otherwise later writes rebuild the
-        static index so BM25 stays current across close/reopen (DuckDB 1.5.6).
+        static index so BM25 stays current across close/reopen.
         """
         if self.fts_index_is_incremental():
             self.fts_incremental = True
