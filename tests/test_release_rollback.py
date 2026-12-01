@@ -142,9 +142,7 @@ def test_release_workflow_serializes_real_releases_separately_from_pr_dry_runs()
         "format('release-python-package-pr-{0}', github.event.number) || "
         "'release-python-package' }}"
     ) in block
-    assert (
-        "cancel-in-progress: ${{ github.event_name == 'pull_request' }}" in block
-    )
+    assert "cancel-in-progress: ${{ github.event_name == 'pull_request' }}" in block
     assert "cancel-in-progress: true" not in block
 
 
