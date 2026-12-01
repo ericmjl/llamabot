@@ -26,13 +26,25 @@ jobs:
       - name: Report readiness
         run: echo "✓ Ready to test (test matrix runs unconditionally)"
 
+  # Matrix job names are required status checks in the
+  # "Require CI checks on main" ruleset. Changing python-version
+  # renames those checks. Current required names:
+  #   unit-tests (Python 3.13, pixi)
+  #   unit-tests (Python 3.14, pixi)
+  #   unit-tests (Python 3.15, pixi)
+  #   smoke-tests (Python 3.13, uv)
+  #   smoke-tests (Python 3.14, uv)
+  #   smoke-tests (Python 3.15, uv)
+  #   bare-package (Python 3.13, uv)
+  #   bare-package (Python 3.14, uv)
+  #   bare-package (Python 3.15, uv)
   test-matrix:
     runs-on: ubuntu-latest
     name: ${{ matrix.test-type }} (Python ${{ matrix.python-version }}, ${{ matrix.environment-type }})
 
     strategy:
       matrix:
-        python-version: ['3.12', '3.13']
+        python-version: ['3.13', '3.14', '3.15']
         environment-type: ['pixi', 'uv']
         test-type: ['unit-tests', 'smoke-tests', 'bare-package']
         exclude:
@@ -59,6 +71,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y curl
 
+      - name: Resolve pixi environment name
+        if: ${{ matrix.environment-type == 'pixi' }}
+        id: pixi-env
+        run: echo "name=py$(echo '${{ matrix.python-version }}' | tr -d '.')" >> "$GITHUB_OUTPUT"
+
       # Setup Pixi if needed
       - name: Setup Pixi Environment
         if: ${{ matrix.environment-type == 'pixi' }}
@@ -66,7 +83,7 @@ jobs:
         with:
           pixi-version: v0.69.0
           cache: true
-          environments: ${{ matrix.test-type == 'bare-package' && '' || '' }}
+          environments: ${{ steps.pixi-env.outputs.name }}
 
       # Setup uv if needed
       - name: Setup uv
@@ -94,7 +111,7 @@ jobs:
       # Run the appropriate test based on matrix variables
       - name: Run unit tests
         if: ${{ matrix.test-type == 'unit-tests' }}
-        run: pixi run test
+        run: pixi run -e ${{ steps.pixi-env.outputs.name }} test
 
       - name: Run smoke tests (pixi)
         if: ${{ matrix.test-type == 'smoke-tests' && matrix.environment-type == 'pixi' && github.repository_owner == 'ericmjl' }}

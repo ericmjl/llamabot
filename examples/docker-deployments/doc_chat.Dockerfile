@@ -1,7 +1,7 @@
 # NOTE (Saturday, 23 March 2024)
 # This doesn't work just yet. However, I'm still committing it just so I don't lose it,
 # as I want to use this as an example of we can deploy something using the "baked data" pattern.
-FROM python:3.10-slim
+FROM python:3.13-slim
 
 ARG OPENAI_API_KEY
 ARG SOURCEDIR=/tmp/llamabot

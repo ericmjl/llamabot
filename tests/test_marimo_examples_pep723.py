@@ -1,5 +1,6 @@
 """Ensure converted Marimo example notebooks declare PEP 723 script metadata."""
 
+import re
 from pathlib import Path
 
 import pytest
@@ -41,3 +42,13 @@ def test_marimo_example_has_pep723_block(path: Path) -> None:
     ), f"{path} missing tool.uv.sources for local llamabot"
     assert "llamabot = { path =" in head, f"{path} missing llamabot path source"
     assert "editable = true" in head, f"{path} missing editable llamabot source"
+    match = re.search(r'requires-python\s*=\s*"([^"]+)"', head)
+    assert match, f"{path} missing requires-python value"
+    requires_python = match.group(1)
+    assert (
+        "3.13" in requires_python
+    ), f"{path} must declare a Python 3.13 floor, got {requires_python}"
+    for dropped in ("3.10", "3.11", "3.12"):
+        assert (
+            dropped not in requires_python
+        ), f"{path} still mentions dropped Python {dropped}: {requires_python}"
