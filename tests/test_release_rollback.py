@@ -117,14 +117,35 @@ def test_do_not_delete_branch_this_run_never_pushed(rollback):
     assert action == "skip"
 
 
+def release_workflow_concurrency_block(text: str) -> str:
+    """Return the top-level ``concurrency:`` mapping from the workflow YAML.
+
+    :param text: Full workflow file contents.
+    :return: The ``concurrency:`` line plus its indented keys.
+    """
+    lines = text.splitlines()
+    start = next(i for i, line in enumerate(lines) if line == "concurrency:")
+    collected = [lines[start]]
+    for line in lines[start + 1 :]:
+        if line and not line.startswith((" ", "\t")):
+            break
+        collected.append(line)
+    return "\n".join(collected)
+
+
 def test_release_workflow_serializes_real_releases_separately_from_pr_dry_runs():
     """Real releases share one group; PR dry runs are isolated per PR."""
     text = RELEASE_WORKFLOW.read_text(encoding="utf-8")
-    assert "\nconcurrency:\n" in text
-    assert "release-python-package" in text
-    assert "cancel-in-progress:" in text
-    assert "github.event_name == 'pull_request'" in text
-    assert "github.event.number" in text or "github.event.pull_request.number" in text
+    block = release_workflow_concurrency_block(text)
+    assert (
+        "group: ${{ github.event_name == 'pull_request' && "
+        "format('release-python-package-pr-{0}', github.event.number) || "
+        "'release-python-package' }}"
+    ) in block
+    assert (
+        "cancel-in-progress: ${{ github.event_name == 'pull_request' }}" in block
+    )
+    assert "cancel-in-progress: true" not in block
 
 
 def test_release_workflow_rollback_uses_ownership_script():
