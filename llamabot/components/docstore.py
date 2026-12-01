@@ -866,15 +866,11 @@ def float_array_sql(vector: list[float]) -> str:
     return "[" + ", ".join(repr(float(value)) for value in vector) + "]"
 
 
-def fts5_match_query(query: str) -> str | None:
-    """Turn a free-text query into an FTS5 MATCH expression.
-
-    Tokens are quoted so punctuation in the original query cannot break MATCH
-    syntax. Tokens are OR-combined so a multi-word query still hits documents
-    that contain any of the words.
+def alphanumeric_tokens(query: str) -> list[str]:
+    """Split a query into alphanumeric tokens, dropping quotes and punctuation.
 
     :param query: User query string.
-    :return: FTS5 MATCH string, or None when the query has no alphanumeric tokens.
+    :return: Tokens in order of appearance. Empty when nothing alphanumeric remains.
     """
     tokens: list[str] = []
     current: list[str] = []
@@ -886,6 +882,20 @@ def fts5_match_query(query: str) -> str | None:
             current = []
     if current:
         tokens.append("".join(current))
+    return tokens
+
+
+def fts5_match_query(query: str) -> str | None:
+    """Turn a free-text query into an FTS5 MATCH expression.
+
+    Tokens are quoted so punctuation in the original query cannot break MATCH
+    syntax. Tokens are OR-combined so a multi-word query still hits documents
+    that contain any of the words.
+
+    :param query: User query string.
+    :return: FTS5 MATCH string, or None when the query has no alphanumeric tokens.
+    """
+    tokens = alphanumeric_tokens(query)
     if not tokens:
         return None
     return " OR ".join(f'"{token}"' for token in tokens)
@@ -1299,6 +1309,27 @@ class SQLiteVecDocStore(AbstractDocumentStore):
             self.db.close()
             self.db = None
 
+    def __enter__(self) -> "SQLiteVecDocStore":
+        """Return the store for use as a context manager.
+
+        :return: This store.
+        """
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: Any,
+    ) -> None:
+        """Close the store when leaving a ``with`` block.
+
+        :param exc_type: Exception type, if an error was raised.
+        :param exc: Exception instance, if an error was raised.
+        :param tb: Traceback, if an error was raised.
+        """
+        self.close()
+
 
 class DuckDBDocStore(AbstractDocumentStore):
     """A document store backed by DuckDB with VSS (HNSW) and FTS.
@@ -1307,6 +1338,12 @@ class DuckDBDocStore(AbstractDocumentStore):
     single ``.duckdb`` file. retrieve() fuses BM25 and vector rankings with
     reciprocal rank fusion. HNSW persistence uses DuckDB's experimental flag
     ``hnsw_enable_experimental_persistence``.
+
+    DuckDB's VSS docs warn that WAL recovery for HNSW custom indexes is not
+    fully implemented: an unclean shutdown with uncommitted changes can
+    corrupt the index or lose data. This store checkpoints after writes and
+    on close() so a normal exit flushes the WAL. Prefer ``with DuckDBDocStore(...)``
+    or an explicit ``close()`` after writes.
 
     :param table_name: Name used for the database file. Slugified like LanceDB.
     :param storage_path: Directory that holds the ``.duckdb`` file.
@@ -1394,37 +1431,74 @@ class DuckDBDocStore(AbstractDocumentStore):
             return False
         return bool(rows)
 
-    def ensure_fts_index(self) -> None:
-        """Create the FTS index, preferring incremental maintenance."""
-        if self.fts_schema_exists():
-            self.fts_incremental = True
-            return
+    def fts_index_is_incremental(self) -> bool:
+        """Return whether INSERT/DELETE triggers keep the FTS index in sync.
+
+        DuckDB 2.x ``create_fts_index(..., incremental=1)`` installs ``__fts_...``
+        triggers on the documents table. A static index (DuckDB 1.5.6, or
+        incremental=1 that did not create triggers) has an ``fts_main_documents``
+        schema but no such triggers. Presence of the schema alone is not enough.
+
+        :return: True when FTS incremental triggers exist on ``documents``.
+        """
+        try:
+            rows = self.connection.execute(
+                """
+                SELECT trigger_name
+                FROM duckdb_triggers()
+                WHERE table_name = 'documents'
+                  AND event_manipulation = 'INSERT'
+                """
+            ).fetchall()
+        except Exception:
+            return False
+        return any("fts" in str(row[0]).lower() for row in rows)
+
+    def create_incremental_fts_index(self) -> bool:
+        """Try to create an FTS index maintained by INSERT/DELETE triggers.
+
+        :return: True if the incremental PRAGMA succeeded.
+        """
         try:
             self.connection.execute(
                 "PRAGMA create_fts_index("
                 "'documents', 'id', 'document', overwrite=1, incremental=1)"
             )
-            self.fts_incremental = True
+            return True
         except Exception:
-            try:
-                self.connection.execute(
-                    "PRAGMA create_fts_index("
-                    "'documents', 'id', 'document', overwrite=1)"
-                )
-            except Exception:
-                pass
-            self.fts_incremental = False
+            return False
+
+    def create_static_fts_index(self) -> None:
+        """Create or rebuild a non-incremental FTS index over current rows."""
+        try:
+            self.connection.execute(
+                "PRAGMA create_fts_index(" "'documents', 'id', 'document', overwrite=1)"
+            )
+        except Exception:
+            pass
+
+    def ensure_fts_index(self) -> None:
+        """Create the FTS index, preferring incremental maintenance when present.
+
+        An existing ``fts_main_documents`` schema is treated as incremental only
+        when INSERT triggers actually exist. Otherwise later writes rebuild the
+        static index so BM25 stays current across close/reopen (DuckDB 1.5.6).
+        """
+        if self.fts_index_is_incremental():
+            self.fts_incremental = True
+            return
+        if not self.fts_schema_exists():
+            if self.create_incremental_fts_index() and self.fts_index_is_incremental():
+                self.fts_incremental = True
+                return
+            self.create_static_fts_index()
+        self.fts_incremental = False
 
     def refresh_fts_index(self) -> None:
         """Rebuild the FTS index when incremental maintenance is unavailable."""
         if self.fts_incremental:
             return
-        try:
-            self.connection.execute(
-                "PRAGMA create_fts_index('documents', 'id', 'document', overwrite=1)"
-            )
-        except Exception:
-            pass
+        self.create_static_fts_index()
 
     def embed_texts(self, texts: list[str]) -> list[list[float]]:
         """Embed texts with the configured sentence-transformer.
@@ -1480,6 +1554,7 @@ class DuckDBDocStore(AbstractDocumentStore):
             self.existing_records.append(document)
         self.ensure_hnsw_index()
         self.refresh_fts_index()
+        self.checkpoint()
 
     def vector_ranked_ids(self, query: str, n_results: int) -> list[int]:
         """Return document ids ranked by embedding distance.
@@ -1509,32 +1584,55 @@ class DuckDBDocStore(AbstractDocumentStore):
         """
         if not self.fts_schema_exists():
             return []
-        try:
-            rows = self.connection.execute(
-                """
+        candidates = [query]
+        tokens = alphanumeric_tokens(query)
+        stripped = " ".join(tokens)
+        if stripped and stripped != query:
+            candidates.append(stripped)
+        for candidate in candidates:
+            ids = self.match_bm25_ids(candidate, n_results)
+            if ids:
+                return ids
+        return []
+
+    def match_bm25_ids(self, query: str, n_results: int) -> list[int]:
+        """Run DuckDB FTS match_bm25 and return ranked document ids.
+
+        ``match_bm25`` is treated as having side effects, so DuckDB 2.x rejects
+        ``WHERE score IS NOT NULL`` on the alias. The subquery form filters
+        after the score is computed.
+
+        :param query: Query text passed to ``match_bm25``.
+        :param n_results: Maximum number of ids to return.
+        :return: Document ids, best BM25 first, or empty if the query fails.
+        """
+        statements = [
+            """
+            SELECT id, score FROM (
                 SELECT id, fts_main_documents.match_bm25(id, $1) AS score
                 FROM documents
-                WHERE score IS NOT NULL
-                ORDER BY score DESC
-                LIMIT $2
-                """,
-                [query, n_results],
-            ).fetchall()
-        except Exception:
+            ) ranked
+            WHERE score IS NOT NULL
+            ORDER BY score DESC
+            LIMIT $2
+            """,
+            """
+            SELECT id, score FROM (
+                SELECT id, fts_main_documents.match_bm25(id, ?) AS score
+                FROM documents
+            ) ranked
+            WHERE score IS NOT NULL
+            ORDER BY score DESC
+            LIMIT ?
+            """,
+        ]
+        for sql in statements:
             try:
-                rows = self.connection.execute(
-                    """
-                    SELECT id, fts_main_documents.match_bm25(id, ?) AS score
-                    FROM documents
-                    WHERE score IS NOT NULL
-                    ORDER BY score DESC
-                    LIMIT ?
-                    """,
-                    [query, n_results],
-                ).fetchall()
+                rows = self.connection.execute(sql, [query, n_results]).fetchall()
             except Exception:
-                return []
-        return [int(row[0]) for row in rows]
+                continue
+            return [int(row[0]) for row in rows]
+        return []
 
     def documents_for_ids(self, ids: list[int]) -> list[str]:
         """Load document text for ids, preserving the given order.
@@ -1580,13 +1678,46 @@ class DuckDBDocStore(AbstractDocumentStore):
         self.create_schema()
         self.existing_records = []
         self.next_id = 1
+        self.checkpoint()
+
+    def checkpoint(self) -> None:
+        """Flush the WAL into the database file.
+
+        DuckDB serializes the HNSW index on checkpoint. Doing that after writes
+        and on close shrinks the window of uncommitted index changes if the
+        process stops uncleanly. WAL recovery for HNSW remains experimental.
+        """
+        if self.connection is None:
+            return
+        try:
+            self.connection.execute("CHECKPOINT")
+        except Exception:
+            pass
 
     def close(self) -> None:
         """Checkpoint and close the DuckDB connection."""
         if self.connection is not None:
-            try:
-                self.connection.execute("CHECKPOINT")
-            except Exception:
-                pass
+            self.checkpoint()
             self.connection.close()
             self.connection = None
+
+    def __enter__(self) -> "DuckDBDocStore":
+        """Return the store for use as a context manager.
+
+        :return: This store.
+        """
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: Any,
+    ) -> None:
+        """Checkpoint and close the store when leaving a ``with`` block.
+
+        :param exc_type: Exception type, if an error was raised.
+        :param exc: Exception instance, if an error was raised.
+        :param tb: Traceback, if an error was raised.
+        """
+        self.close()

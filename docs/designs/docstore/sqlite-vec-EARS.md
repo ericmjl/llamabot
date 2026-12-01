@@ -26,6 +26,7 @@
 
 - [x] **DOC-SQLITE-030**: The system shall rank documents with SQLite FTS5 BM25 and sqlite-vec `vec0`, then fuse the rankings with reciprocal rank fusion.
 - [x] **DOC-SQLITE-031**: When a query matches a rare keyword in one document and a semantic paraphrase in another, `retrieve` shall return both documents.
+- [x] **DOC-SQLITE-032**: When a query contains quotes or punctuation, FTS5 retrieve shall still match the remaining alphanumeric tokens.
 
 ## Related Documents
 

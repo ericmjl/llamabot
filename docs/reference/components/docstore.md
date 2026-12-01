@@ -268,10 +268,10 @@ Homebrew install is required.
 ```python
 import llamabot as lmb
 
-docstore = lmb.SQLiteVecDocStore(table_name="my_documents")
-docstore.append("Document 1 text")
-docstore.extend(["Document 2 text", "Document 3 text"])
-results = docstore.retrieve("search query", n_results=5)
+with lmb.SQLiteVecDocStore(table_name="my_documents") as docstore:
+    docstore.append("Document 1 text")
+    docstore.extend(["Document 2 text", "Document 3 text"])
+    results = docstore.retrieve("search query", n_results=5)
 ```
 
 ## DuckDBDocStore
@@ -319,15 +319,28 @@ HNSW indexes on a disk-backed database need
 `SET hnsw_enable_experimental_persistence = true`. The store sets that flag
 before attaching the file.
 
+DuckDB's [VSS persistence docs](https://duckdb.org/docs/stable/core_extensions/vss.html)
+warn that WAL recovery for HNSW custom indexes is experimental. If the process
+crashes or is killed while there are uncommitted changes to an HNSW-indexed
+table, the index can be corrupted or data can be lost. The store checkpoints
+after writes and on `close()` so a normal exit flushes the WAL. Use a `with`
+block or call `close()` after writes. This is still not crash-safe; DuckDB
+does not recommend HNSW persistence for production.
+
 ### Usage
 
 ```python
 import llamabot as lmb
 
+with lmb.DuckDBDocStore(table_name="my_documents") as docstore:
+    docstore.append("Document 1 text")
+    docstore.extend(["Document 2 text", "Document 3 text"])
+    results = docstore.retrieve("search query", n_results=5)
+
+# Equivalent without a context manager: close after writes so HNSW is checkpointed.
 docstore = lmb.DuckDBDocStore(table_name="my_documents")
 docstore.append("Document 1 text")
-docstore.extend(["Document 2 text", "Document 3 text"])
-results = docstore.retrieve("search query", n_results=5)
+docstore.close()
 ```
 
 ## BM25DocStore
