@@ -679,6 +679,23 @@ def inspect_globals(_globals_dict: dict = None) -> str:
 DEFAULT_TOOLS = [today_date, respond_to_user, return_object_to_user, inspect_globals]
 
 
+def format_unknown_tool_error(tool_name: str, available_tools: List[str]) -> str:
+    """Return an error message for an unknown tool name.
+
+    Feed this string back to the model as a tool result so it can recover
+    by picking one of the registered tools.
+
+    :param tool_name: The name the model tried to call.
+    :param available_tools: Registered tool names the model may call.
+    :return: Message listing available tools.
+    """
+    listed = ", ".join(available_tools) if available_tools else "(none)"
+    return (
+        f"Unknown tool '{tool_name}'. Available tools: {listed}. "
+        "Please call one of the available tools."
+    )
+
+
 @tool
 def write_and_execute_script(
     code: str,
@@ -830,7 +847,7 @@ This tool returns a dictionary with two keys:
 
 Example access pattern:
 ```python
-output = write_and_execute_code_wrapper(function_code, keyword_args)
+output = write_and_execute_code(function_code, keyword_args)
 print("Generated code:", output["code"])
 print("Execution result:", output["result"])
 ```
@@ -854,7 +871,7 @@ The generated code will have access to:
     )
 
     @tool
-    def write_and_execute_code_wrapper(
+    def write_and_execute_code(
         placeholder_function: str,
         keyword_args: dict = dict(),
         _globals_dict: dict = None,
@@ -949,13 +966,13 @@ The generated code will have access to:
             }
 
     # Set the docstring after function definition
-    write_and_execute_code_wrapper.__doc__ = docstring
+    write_and_execute_code.__doc__ = docstring
 
     # Regenerate the JSON schema now that we have the docstring
-    function_dict = function_to_dict(write_and_execute_code_wrapper)
-    write_and_execute_code_wrapper.json_schema = {
+    function_dict = function_to_dict(write_and_execute_code)
+    write_and_execute_code.json_schema = {
         "type": "function",
         "function": function_dict,
     }
 
-    return write_and_execute_code_wrapper
+    return write_and_execute_code

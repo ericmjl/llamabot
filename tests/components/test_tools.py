@@ -12,12 +12,14 @@ import pytest
 
 from llamabot.components.tools import (
     add,
+    format_unknown_tool_error,
     function_to_dict,
     inspect_globals,
     json_schema_type,
     search_internet_and_summarize,
     today_date,
     tool,
+    write_and_execute_code,
     write_and_execute_script,
 )
 
@@ -809,3 +811,18 @@ def test_function_description_combines_short_and_long():
 
     # Should have proper formatting with double newlines
     assert "\n\n" in description
+
+
+def test_format_unknown_tool_error_lists_available_tools():
+    """Unknown-tool errors must name the missing tool and list available ones."""
+    message = format_unknown_tool_error("ghost", ["today_date", "respond_to_user"])
+    assert "ghost" in message
+    assert "today_date" in message
+    assert "respond_to_user" in message
+
+
+def test_write_and_execute_code_registers_under_public_name():
+    """The code-execution tool is registered as write_and_execute_code, not a wrapper name."""
+    code_tool = write_and_execute_code(globals_dict={})
+    assert code_tool.func.__name__ == "write_and_execute_code"
+    assert "write_and_execute_code_wrapper" not in code_tool.func.__name__

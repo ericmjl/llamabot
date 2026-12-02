@@ -1,7 +1,9 @@
 """PocketFlow node components for LlamaBot."""
 
+import inspect
 import json
-from typing import Callable, List, Optional
+import traceback
+from typing import Callable, List, Optional, Tuple
 
 from loguru import logger
 from pocketflow import Node
@@ -10,6 +12,106 @@ from llamabot.recorder import Span, get_current_span
 
 # Constant for the default loopback action name
 DECIDE_NODE_ACTION = "decide"
+
+
+def tool_routing_name(tool_node: Callable) -> str:
+    """Return the PocketFlow routing name for a tool node.
+
+    :param tool_node: A ``@tool`` / FuncNode instance or a plain callable.
+    :return: Function name used as the graph edge label.
+    """
+    if hasattr(tool_node, "func"):
+        return tool_node.func.__name__
+    if hasattr(tool_node, "name"):
+        return tool_node.name
+    return tool_node.__name__
+
+
+def available_tool_names(tools: List[Callable]) -> List[str]:
+    """Return routing names for the given tools, in registration order.
+
+    :param tools: Tool callables or FuncNode wrappers.
+    :return: List of tool names the model may call.
+    """
+    return [tool_routing_name(item) for item in tools]
+
+
+def parse_tool_call_arguments(func_args_json) -> Tuple[Optional[dict], Optional[str]]:
+    """Parse tool-call arguments from a JSON string.
+
+    :param func_args_json: JSON string (or already-parsed dict) of keyword args.
+    :return: ``(parsed_dict, None)`` on success, or ``(None, error_message)``
+        when the payload is not a JSON object.
+    """
+    if isinstance(func_args_json, dict):
+        return func_args_json, None
+    try:
+        parsed = json.loads(func_args_json)
+    except (json.JSONDecodeError, TypeError, ValueError) as exc:
+        return None, (
+            f"Failed to parse tool call arguments as JSON: {exc}. "
+            "Retry the tool call with a valid JSON object for arguments."
+        )
+    if not isinstance(parsed, dict):
+        return None, (
+            "Tool call arguments must be a JSON object (a dictionary of "
+            f"parameter names to values), not {type(parsed).__name__}."
+        )
+    return parsed, None
+
+
+def select_tool_route(
+    prep_res: dict,
+    func_name: str,
+    func_args_json,
+    tools: List[Callable],
+    span_obj: Optional[Span] = None,
+) -> str:
+    """Validate a selected tool and store parsed arguments on *prep_res*.
+
+    Unknown names and malformed JSON are written into ``prep_res["memory"]``
+    so the model can recover. In those cases the returned action is
+    ``DECIDE_NODE_ACTION`` (DecideNode self-loop).
+
+    :param prep_res: Shared/prep state for this decision step.
+    :param func_name: Tool name chosen by the model.
+    :param func_args_json: JSON string of keyword arguments.
+    :param tools: Registered tools for this agent.
+    :param span_obj: Optional span for observability.
+    :return: Tool name to route to, or ``DECIDE_NODE_ACTION`` to retry.
+    """
+    from llamabot.components.tools import format_unknown_tool_error
+
+    known_names = available_tool_names(tools)
+    if func_name not in known_names:
+        message = format_unknown_tool_error(func_name, known_names)
+        logger.warning(message)
+        prep_res.setdefault("memory", []).append(message)
+        prep_res["retry_decision"] = True
+        if span_obj:
+            span_obj["unknown_tool"] = func_name
+            span_obj.log("unknown_tool", tool_name=func_name)
+        return DECIDE_NODE_ACTION
+
+    func_args, parse_error = parse_tool_call_arguments(func_args_json)
+    if parse_error is not None:
+        logger.warning(parse_error)
+        prep_res.setdefault("memory", []).append(parse_error)
+        prep_res["retry_decision"] = True
+        if span_obj:
+            span_obj["json_parse_error"] = True
+            span_obj.log("json_parse_error", error=parse_error)
+        return DECIDE_NODE_ACTION
+
+    if span_obj:
+        span_obj["chosen_tool"] = func_name
+        span_obj.log("tool_selected", tool_name=func_name)
+
+    iteration_count = prep_res.get("iteration_count", "unknown")
+    logger.info(f"DecideNode chose tool: {func_name} (iteration: {iteration_count})")
+
+    prep_res["func_call"] = func_args
+    return func_name
 
 
 def format_result_for_history(result):
@@ -111,22 +213,30 @@ def nodeify(func=None, *, loopback_name: str = DECIDE_NODE_ACTION):
             def exec(self, prep_result):
                 """Execute the wrapped function.
 
+                Exceptions are caught and returned as an error dict so the
+                decision node can recover instead of aborting the flow.
+
                 :param prep_result: Prepared result from prep method
-                :return: The result of calling the function
+                :return: The result of calling the function, or an error dict
                 """
-                # Extract function call arguments from shared
-                func_call = prep_result.get("func_call", {}).copy()
-
-                # Inject globals_dict if available and function accepts it
-                globals_dict = prep_result.get("globals_dict", {})
-                import inspect
-
-                sig = inspect.signature(self.func)
-                if "_globals_dict" in sig.parameters:
-                    func_call["_globals_dict"] = globals_dict
-
-                # Execute the function
-                return self.func(**func_call)
+                try:
+                    func_call = prep_result.get("func_call", {}).copy()
+                    globals_dict = prep_result.get("globals_dict", {})
+                    sig = inspect.signature(self.func)
+                    if "_globals_dict" in sig.parameters:
+                        func_call["_globals_dict"] = globals_dict
+                    return self.func(**func_call)
+                except Exception as exc:
+                    logger.exception(
+                        "Tool {} raised {}; returning error to the model",
+                        self.func.__name__,
+                        type(exc).__name__,
+                    )
+                    return {
+                        "error": (
+                            f"{type(exc).__name__}: {exc}\n{traceback.format_exc()}"
+                        )
+                    }
 
             def post(self, shared, prep_result, exec_res):
                 """Post-process the execution result.
@@ -180,6 +290,16 @@ def nodeify(func=None, *, loopback_name: str = DECIDE_NODE_ACTION):
                 )
                 if len(execution_history) > 20:
                     shared["execution_history"] = execution_history[-20:]
+
+                is_error = isinstance(exec_res, dict) and "error" in exec_res
+                if is_error:
+                    # Loop back even for terminal tools so the model can recover.
+                    logger.warning(
+                        "Tool {} returned an error; looping back to {}",
+                        self.func.__name__,
+                        self.loopback_name or DECIDE_NODE_ACTION,
+                    )
+                    return self.loopback_name or DECIDE_NODE_ACTION
 
                 if self.loopback_name is None:
                     # For terminal nodes, store result in shared state and return None
@@ -351,16 +471,17 @@ class DecideNode(Node):
         `exec` method and can unpack it as `**prep_res["func_call"]` to call the tool.
 
         **Error handling:**
-        Raises `ValueError` in two cases:
-        - If ToolBot returns no tool calls (empty list)
-        - If the tool call arguments cannot be parsed as valid JSON
+        - If ToolBot returns no tool calls and no content, raises ``ValueError``.
+        - If the tool name is unknown or arguments are not valid JSON, an error
+          is appended to memory and ``DECIDE_NODE_ACTION`` is returned so the
+          decision node can retry.
 
         :param prep_res: Prepared result from prep method. Must contain:
             - `"memory"`: List of strings representing conversation history
         :return: The name of the tool to execute (string), used for routing to the
-                 corresponding tool node in the flow graph
-        :raises ValueError: If no tool calls are returned from ToolBot or if JSON
-                            parsing fails
+                 corresponding tool node in the flow graph, or ``DECIDE_NODE_ACTION``
+                 to retry after an unknown-tool or JSON error
+        :raises ValueError: If no tool calls and no content are returned from ToolBot
         """
         # Always create a decision span (matches @tool/@span behaviour).
         current_span = get_current_span()
@@ -523,29 +644,9 @@ class DecideNode(Node):
             func_name = next_tool_call["name"]
             func_args_json = next_tool_call["arguments"]
 
-        # Log to span if available
-        if span_obj:
-            span_obj["chosen_tool"] = func_name
-            span_obj.log("tool_selected", tool_name=func_name)
-
-        # Log the chosen tool
-        iteration_count = prep_res.get("iteration_count", "unknown")
-        logger.info(
-            f"DecideNode chose tool: {func_name} "
-            f"(iteration: {iteration_count}/{self.max_iterations if self.max_iterations else 'unlimited'})"
+        return select_tool_route(
+            prep_res, func_name, func_args_json, self.tools, span_obj
         )
-
-        # Parse JSON arguments string to dict
-        try:
-            func_args = json.loads(func_args_json)
-        except json.JSONDecodeError as e:
-            raise ValueError(f"Failed to parse tool call arguments: {e}")
-
-        # Store in shared for the next node
-        prep_res["func_call"] = func_args
-
-        # Return the function name as the action/path
-        return func_name
 
     async def _exec_decision_async(self, prep_res, span_obj: Optional[Span]):
         """Async counterpart to :meth:`_exec_decision` using :class:`~llamabot.bot.toolbot.AsyncToolBot`.
@@ -674,24 +775,9 @@ class DecideNode(Node):
             func_name = next_tool_call["name"]
             func_args_json = next_tool_call["arguments"]
 
-        if span_obj:
-            span_obj["chosen_tool"] = func_name
-            span_obj.log("tool_selected", tool_name=func_name)
-
-        iteration_count = prep_res.get("iteration_count", "unknown")
-        logger.info(
-            f"DecideNode chose tool: {func_name} "
-            f"(iteration: {iteration_count}/{self.max_iterations if self.max_iterations else 'unlimited'})"
+        return select_tool_route(
+            prep_res, func_name, func_args_json, self.tools, span_obj
         )
-
-        try:
-            func_args = json.loads(func_args_json)
-        except json.JSONDecodeError as e:
-            raise ValueError(f"Failed to parse tool call arguments: {e}") from e
-
-        prep_res["func_call"] = func_args
-
-        return func_name
 
     async def aexec(self, prep_res):
         """Async decision step: same routing as :meth:`exec` but awaits :meth:`_exec_decision_async`.
@@ -727,5 +813,7 @@ class DecideNode(Node):
         :param exec_res: Execution result (tool name)
         :return: The tool name to route to
         """
+        if prep_res.pop("retry_decision", False):
+            return exec_res
         shared["memory"].append(f"Chosen Tool: {exec_res}")
         return exec_res
