@@ -2,7 +2,7 @@
 
 **Created**: 2026-03-28
 
-**Last updated**: 2026-12-01 — Embedded `SQLiteVecDocStore` and `DuckDBDocStore` plus graph store (`LadybugGraphStore`, `NetworkXGraphStore`). See [document store LLD](designs/docstore/LLD.md) and [Graph store LLD](designs/graphstore/LLD.md). Design docs use one folder per bot under `designs/` (e.g. SimpleBot, StructuredBot, ToolBot, QueryBot, AgentBot). Decision 3: sync routing uses `ToolBot.__call__`; async routing uses `AsyncToolBot.__call__` (`acompletion`). See [AgentBot LLD](designs/agentbot/LLD.md).
+**Last updated**: 2026-12-02 — `llamabot.agent` phase 1 (async coding-agent loop over LiteLLM messages). `AgentBot` remains the notebook PocketFlow reference graph. See [agent loop LLD](designs/agent/LLD.md) and [AgentBot LLD](designs/agentbot/LLD.md).
 
 ## Problem Statement
 
@@ -44,7 +44,10 @@ Researchers and developers need a **Pythonic**, **composable** way to call many 
 └─────────────────────────────────────────────────────────────┘
 ```
 
-**Agent / orchestration:** `AgentBot` is a **reference implementation** of one PocketFlow graph (decide → tool → loopback). Other graphs are encouraged; see the AgentBot feature LLD.
+**Agent / orchestration:** Two complementary surfaces:
+
+- `llamabot.agent` — daily-driver **coding-agent loop** (LiteLLM message list, parallel tools, typed events). See [agent loop LLD](designs/agent/LLD.md).
+- `AgentBot` — **reference** PocketFlow graph (decide → tool → loopback) for notebooks. See the AgentBot feature LLD.
 
 ## Key Design Decisions
 
@@ -66,11 +69,17 @@ Researchers and developers need a **Pythonic**, **composable** way to call many 
 
 **Rationale**: Reuses the same message and schema plumbing as `ToolBot`; async entrypoint matches other `Async*` bots.
 
+### Decision 4: `llamabot.agent` as the coding-agent loop; `AgentBot` stays for notebooks
+
+**Choice**: New package `llamabot.agent` runs an async LiteLLM tool loop (`tool_choice="auto"`, real chat messages, parallel tools, event stream). `AgentBot` is unchanged.
+
+**Rationale**: A daily-driver coding agent needs a transcript the provider understands (assistant `tool_calls` + tool results), streaming events for a TUI/ACP CLI, and cancellation that keeps history valid. PocketFlow string memory cannot do that without a rewrite. Keeping `AgentBot` avoids breaking notebook graphs while phases 2–4 add coding tools, JSONL sessions, and `llamabot agent run` / `acp`.
+
 ## Risks and Mitigations
 
 | Risk | Mitigation |
 | ---- | ---------- |
-| Confusion between “AgentBot” and “the only agent” | Document AgentBot as **reference graph**; see `designs/agentbot` LLD and EARS. |
+| Confusion between “AgentBot” and “the only agent” | Document AgentBot as **notebook reference graph**; document `llamabot.agent` as the coding-agent loop (`designs/agent`). |
 | Sync/async drift | Parallel `Async*` bots and async completion paths where supported; document in LLDs. |
 
 ## Related Designs
@@ -82,6 +91,7 @@ Bot types (each has its own LLD + EARS under `designs/<bot>/`):
 - [ToolBot (LLD)](designs/toolbot/LLD.md)
 - [QueryBot (LLD)](designs/querybot/LLD.md)
 - [AgentBot — reference PocketFlow graph (LLD)](designs/agentbot/LLD.md)
+- [Coding agent loop — `llamabot.agent` (LLD)](designs/agent/LLD.md)
 
 Cross-cutting infrastructure (each has its own LLD under `designs/<feature>/`):
 
