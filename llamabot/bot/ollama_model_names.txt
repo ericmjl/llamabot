@@ -1,4 +1,7 @@
 flint-1.1
+molmo3
+medgemma2
+ergo
 glm-5.4
 inkling-2-mini
 hy4
@@ -34,11 +37,12 @@ laya
 tev1
 nimble
 nemotron-3.5-super
-mimo-v2.6-pro
 mimo-v2.6-flash
+mimo-v2.6-pro
 deepseek-v4.1-flash
 qwen3.8-flash-next
 glm-5.3-flash
+qwen4
 ornith-1.5
 glm-5.3
 granite4.2
@@ -81,8 +85,8 @@ olmo-3.1
 nemotron-3-nano
 olmo-3
 nomic-embed-text-v2-moe
-rnj-1
 devstral-small-2
+rnj-1
 devstral-2
 ministral-3
 deepseek-ocr
