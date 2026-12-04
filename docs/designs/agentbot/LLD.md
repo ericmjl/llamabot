@@ -52,8 +52,9 @@ The built graph includes **default tools** plus user tools; each decision only *
 | `memory` | `list[str]` | User lines, “Chosen Tool: …”, tool outputs. |
 | `func_call` | `dict` | Keyword args for the next tool; set by `DecideNode`, consumed by `FuncNode`. |
 | `globals_dict` | `dict` | Optional merged notebook/caller globals for tools. |
-| `iteration_count` | `int` | Incremented in `DecideNode.prep`; used for iteration cap. |
-| `_force_terminate` | `bool` | Set when `max_iterations` exceeded; forces termination path. |
+| `iteration_count` | `int` | Incremented in `DecideNode.prep`; used for iteration cap. Reset at the start of each query. |
+| `_force_terminate` | `bool` | Set when `max_iterations` exceeded; forces termination path. Reset at the start of each query. |
+| `pending_tool_calls` | `list[dict]` | Extra tool calls queued from a multi-tool model response. Cleared at the start of each query. |
 | `result` | `Any` | Final result from terminal tool (when applicable). |
 | `trace_id` | `str` | Optional span/trace correlation. |
 
@@ -85,8 +86,10 @@ Returns the **string name** of the next tool; `prep_res["func_call"]` holds pars
 
 | Condition | Behavior |
 | --------- | -------- |
-| Model returns no tool calls (sync or async routing) | `ValueError` from `DecideNode` (with model-specific hints). |
-| Invalid JSON in tool arguments | `ValueError` from `DecideNode`. |
+| Model returns no tool calls (sync or async routing) | If the model returned text, auto-route to `respond_to_user`; otherwise `ValueError` from `DecideNode`. |
+| Invalid JSON in tool arguments | Error message appended to `memory`; DecideNode retries (`DECIDE_NODE_ACTION` self-loop). |
+| Unknown tool name | Error message listing available tools appended to `memory`; DecideNode retries. |
+| Tool function raises | Error dict returned as the tool result, appended to `memory`, then loop back to DecideNode. |
 | `max_iterations` exceeded | Force `respond_to_user` when that tool exists; else `RuntimeError`. |
 
 ## Edge cases
