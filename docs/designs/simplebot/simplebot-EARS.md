@@ -10,6 +10,8 @@
 
 - [x] **CORE-SIMPLE-003**: The system shall build LiteLLM chat messages via `completion_kwargs_for_messages` using only `role` and `content` fields from each `BaseMessage`.
 
+- [x] **CORE-SIMPLE-005**: Where the completion model is Responses-only, `completion_kwargs_for_messages` shall omit `temperature`. Where the model is a chat model, it shall include the bot's configured `temperature`. See [responses-api-EARS](../responses-api/responses-api-EARS.md).
+
 - [x] **CORE-SIMPLE-004**: Where `json_mode` is true and the bot has no `pydantic_model` attribute, or `pydantic_model` is not a subclass of `pydantic.BaseModel`, `completion_kwargs_for_messages` shall raise `ValueError`.
 
 ## Message composition and memory
@@ -33,7 +35,7 @@
 | ID | Tests / code |
 | --- | --- |
 | CORE-SIMPLE-001–002 | `tests/bot/test_simplebot.py` (`test_simple_bot_init_invalid_stream_target`, o1 branches) |
-| CORE-SIMPLE-003–004 | `tests/bot/test_simplebot.py` (`completion_kwargs_for_messages` / JSON mode) |
+| CORE-SIMPLE-003–005 | `tests/bot/test_simplebot.py` (`completion_kwargs_for_messages` / JSON mode); `tests/bot/test_model_capabilities.py` (temperature omit / preserve) |
 | CORE-SIMPLE-010–011 | `tests/bot/test_simplebot.py` (memory + `__call__` mocks) |
 | CORE-SIMPLE-020–021 | `tests/bot/test_simplebot.py` (`extract_tool_calls`, `extract_content`, `__call__`) |
 | CORE-SIMPLE-030 | `llamabot/bot/simplebot.py` (`AsyncSimpleBot.__call__`); streaming coverage in `tests/test_streaming_async.py` (`stream_async`) |
