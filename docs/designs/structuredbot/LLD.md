@@ -2,7 +2,7 @@
 
 **Created**: 2026-03-28
 
-**Last updated**: 2026-03-28
+**Last updated**: 2026-12-04
 
 **HLD Link**: [../../high-level-design.md](../../high-level-design.md)
 
@@ -23,7 +23,7 @@
 
 ## Model gate
 
-`StructuredBot.__init__` validates that the LiteLLM model supports `response_format` / `response_schema` (via `get_supported_openai_params` / `supports_response_schema`), except for **`ollama_chat`** in the model name string where the check is skipped.
+`StructuredBot.__init__` validates structured-output support via `model_supports_structured_output` (catalog `supports_response_schema` after resolving `responses/` prefixes and Copilot ids; LiteLLM param/schema helpers for non-Copilot names). **`ollama_chat`** in the model name string skips a negative result. `None` from LiteLLM param lookup raises `ValueError`, not `TypeError`. See [Responses-only models LLD](../responses-api/LLD.md).
 
 ## Message composition
 
@@ -48,3 +48,4 @@ Iterates up to `num_attempts`: `make_response` + `stream_chunks`, `extract_conte
 - [High-Level Design](../../high-level-design.md)
 - [SimpleBot LLD](../simplebot/LLD.md) — shared LiteLLM helpers (`make_response`, `stream_chunks`, `completion_kwargs_for_messages`).
 - [structuredbot-EARS](./structuredbot-EARS.md)
+- [Responses-only models LLD](../responses-api/LLD.md)

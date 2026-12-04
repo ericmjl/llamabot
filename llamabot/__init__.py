@@ -12,6 +12,7 @@ The module provides several high-level functions and classes for working with LL
 
 - Message creation functions: `user()` and `system()`
 - Bot classes: SimpleBot, AsyncSimpleBot, StructuredBot, AsyncStructuredBot, ChatBot, ImageBot, QueryBot, AsyncQueryBot, ToolBot, AsyncToolBot, AgentBot, AsyncAgentBot
+- Responses API helpers: `responses_model_name`, `model_supports_structured_output`, `model_supports_temperature`
 - Prompt management: `prompt` decorator
 - Experimentation: `Experiment` and `metric`
 - Recording: `PromptRecorder`
@@ -60,6 +61,15 @@ __getattr__, __dir__, __all__ = lazy_loader.attach(
         "bot.async_agentbot": ["AsyncAgentBot"],
         "bot.imagebot": ["ImageBot"],
         "bot.querybot": ["AsyncQueryBot", "QueryBot"],
+        "bot.model_capabilities": [
+            "capability_lookup_names",
+            "effective_completion_model",
+            "model_is_responses_only",
+            "model_supports_structured_output",
+            "model_supports_temperature",
+            "responses_model_name",
+            "strip_responses_routing_prefix",
+        ],
         "bot.simplebot": ["AsyncSimpleBot", "SimpleBot"],
         "bot.structuredbot": ["AsyncStructuredBot", "StructuredBot"],
         "bot.toolbot": ["AsyncToolBot", "ToolBot"],

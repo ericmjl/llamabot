@@ -15,6 +15,10 @@ from typing import AsyncGenerator, Union
 from loguru import logger
 from pydantic import BaseModel, ValidationError
 
+from llamabot.bot.model_capabilities import (
+    effective_completion_model,
+    model_supports_structured_output,
+)
 from llamabot.bot.simplebot import (
     SimpleBot,
     extract_content,
@@ -29,7 +33,7 @@ from llamabot.components.messages import (
     SystemMessage,
     to_basemessage,
 )
-from llamabot.config import configured_litellm, default_language_model
+from llamabot.config import default_language_model
 from llamabot.prompt_manager import prompt
 from llamabot.recorder import (
     Span,
@@ -72,21 +76,17 @@ class StructuredBot(SimpleBot):
         allow_failed_validation: bool = False,
         **completion_kwargs,
     ):
-        litellm = configured_litellm()
-        params = litellm.get_supported_openai_params(model=model_name)
-        # Special case for ollama_chat - it supports structured outputs
-        if "ollama_chat" in model_name:
-            pass  # Ollama chat supports structured outputs
-        elif not (
-            "response_format" in params
-            and litellm.supports_response_schema(model=model_name)
-        ):
+        # @spec CORE-STRUCT-002, CORE-STRUCT-004, CORE-RESP-020, CORE-RESP-021
+        capability_model = effective_completion_model(model_name, completion_kwargs)
+        if not model_supports_structured_output(capability_model):
             raise ValueError(
                 f"Model {model_name} does not support structured responses. "
                 "Please use a model that supports both `response_format` and `response_schema`; "
                 "`gpt-5.2`, `anthropic/claude-3-5-sonnet`, "
                 "and gemini/gemini-1.5-pro-latest are specific examples, "
-                "just make sure you have the appropriate API key for the model."
+                "just make sure you have the appropriate API key for the model. "
+                "Responses-only models can be passed as `responses/<id>` or "
+                "`github_copilot/<id>`, or with `api='responses'`."
             )
 
         super().__init__(

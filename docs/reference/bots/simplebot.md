@@ -49,7 +49,7 @@ def __init__(
 
 - **mock_response** (`Optional[str]`, default: `None`): A mock response to use, for testing purposes only.
 
-- **completion_kwargs**: Additional keyword arguments to pass to the completion function of `litellm`. See [LiteLLM documentation](https://docs.litellm.ai/) for available options.
+- **completion_kwargs**: Additional keyword arguments to pass to the completion function of `litellm`. See [LiteLLM documentation](https://docs.litellm.ai/) for available options. Pass `api="responses"` to route through LiteLLM's Responses API bridge (`responses/<id>`). That flag is not forwarded to LiteLLM. See [Responses-only models](../../how-to/responses-api-models.md).
 
 ### Special Cases
 
