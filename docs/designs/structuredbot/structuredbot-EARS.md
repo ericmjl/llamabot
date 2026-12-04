@@ -8,6 +8,8 @@
 
 - [x] **CORE-STRUCT-002**: For other models, where `response_format` with `response_schema` is not supported, `StructuredBot.__init__` shall raise `ValueError` with guidance to use a compatible model.
 
+- [x] **CORE-STRUCT-004**: Where `model_name` is `responses/<id>` or a Copilot Responses-only id with catalog schema support, `StructuredBot.__init__` shall accept the model. See [responses-api-EARS](../responses-api/responses-api-EARS.md).
+
 - [x] **CORE-STRUCT-003**: `StructuredBot` shall call `SimpleBot.__init__` with `json_mode=True` and the supplied `model_name` and `stream_target`.
 
 ## Structured message composition
@@ -30,7 +32,7 @@
 
 | ID | Tests / code |
 | --- | --- |
-| CORE-STRUCT-001–003 | `tests/bot/test_structuredbot.py` (model support / init) |
+| CORE-STRUCT-001–004 | `tests/bot/test_structuredbot.py` (model support / init); `tests/bot/test_model_capabilities.py` (Responses-only) |
 | CORE-STRUCT-010 | `tests/bot/test_structuredbot.py` (`compose_structured_first_attempt_messages`) |
 | CORE-STRUCT-020–022 | `tests/bot/test_structuredbot.py` (validation loop, `allow_failed_validation`) |
 | CORE-STRUCT-030 | `llamabot/bot/structuredbot.py` (`AsyncStructuredBot.__call__` → `asyncio.to_thread`); no dedicated pytest for `__call__` yet |
