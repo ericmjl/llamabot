@@ -59,7 +59,10 @@ class SimpleBot:
     :param api_key: The OpenAI API key to use.
     :param mock_response: A mock response to use, for testing purposes only.
     :param completion_kwargs: Additional keyword arguments to pass to the
-        completion function of `litellm`.
+        completion function of `litellm`. Pass ``api="responses"`` to route
+        the call through LiteLLM's Responses API bridge (``responses/<id>``)
+        without changing LiteLLM itself. That flag is consumed by LlamaBot
+        and is not forwarded to LiteLLM.
     """
 
     def __init__(
@@ -373,16 +376,35 @@ class SimpleBot:
         return self.generate_config_html()
 
 
+# @spec CORE-RESP-001, CORE-RESP-002, CORE-RESP-003, CORE-RESP-010, CORE-RESP-011, CORE-RESP-022, CORE-SIMPLE-005
 def completion_kwargs_for_messages(
     bot: SimpleBot, messages: list[BaseMessage], stream: bool
 ) -> dict:
     """Build keyword arguments for LiteLLM ``completion`` / ``acompletion``.
+
+    Unsupported parameters such as ``temperature`` are omitted for
+    Responses-only models. ``api="responses"`` is translated into LiteLLM's
+    ``responses/<id>`` model prefix and is not forwarded.
 
     :param bot: Bot providing model name, temperature, tools, and related settings.
     :param messages: Chat messages in LlamaBot form.
     :param stream: Whether to request a streamed completion from the provider.
     :return: Keyword arguments dict suitable for ``litellm.completion`` / ``acompletion``.
     """
+    from llamabot.bot.model_capabilities import (
+        effective_completion_model,
+        model_supports_temperature,
+    )
+
+    extra_kwargs = dict(bot.completion_kwargs)
+    extra_kwargs.pop("api", None)
+    model_name = effective_completion_model(bot.model_name, bot.completion_kwargs)
+    if (
+        model_name.startswith("responses/")
+        and extra_kwargs.get("custom_llm_provider") is None
+    ):
+        extra_kwargs["custom_llm_provider"] = "openai"
+
     messages_dumped: list[dict] = [
         {
             k: v
@@ -392,12 +414,15 @@ def completion_kwargs_for_messages(
         for m in messages
     ]
     completion_kwargs = dict(
-        model=bot.model_name,
+        model=model_name,
         messages=messages_dumped,
-        temperature=bot.temperature,
         stream=stream,
     )
-    completion_kwargs.update(bot.completion_kwargs)
+    if model_supports_temperature(model_name):
+        completion_kwargs["temperature"] = bot.temperature
+    completion_kwargs.update(extra_kwargs)
+    if not model_supports_temperature(model_name):
+        completion_kwargs.pop("temperature", None)
 
     if bot.mock_response:
         completion_kwargs["mock_response"] = bot.mock_response

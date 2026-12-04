@@ -2,7 +2,7 @@
 
 **Created**: 2026-03-28
 
-**Last updated**: 2026-03-28
+**Last updated**: 2026-12-04
 
 **HLD Link**: [../../high-level-design.md](../../high-level-design.md)
 
@@ -23,7 +23,7 @@
 
 ## Shared completion pipeline
 
-LiteLLM calls are built by `completion_kwargs_for_messages`: `model`, `messages` (role/content from `BaseMessage.model_dump`), `temperature`, `stream`, `completion_kwargs`, optional `api_key`, `mock_response`, and—when a **`tools`** attribute exists on the bot—`tools` and `tool_choice`.
+LiteLLM calls are built by `completion_kwargs_for_messages`: `model`, `messages` (role/content from `BaseMessage.model_dump`), `temperature` (omitted for Responses-only models; see [Responses-only models LLD](../responses-api/LLD.md)), `stream`, `completion_kwargs`, optional `api_key`, `mock_response`, and—when a **`tools`** attribute exists on the bot—`tools` and `tool_choice`. `api="responses"` is rewritten to LiteLLM's `responses/<id>` prefix and is not forwarded.
 
 - **Sync** responses: `make_response` → `litellm.completion`.
 - **Async** responses: `make_async_response` → `litellm.acompletion`.
@@ -63,3 +63,4 @@ LiteLLM calls are built by `completion_kwargs_for_messages`: `model`, `messages`
 - [ToolBot LLD](../toolbot/LLD.md) — tool selection; subclasses `SimpleBot`.
 - [QueryBot LLD](../querybot/LLD.md) — RAG path (`compose_rag_messages`); does not use `SimpleBot.__call__` message composition.
 - [simplebot-EARS](./simplebot-EARS.md)
+- [Responses-only models LLD](../responses-api/LLD.md)

@@ -27,6 +27,7 @@ nav:
     - "Process Receipts with LLM Agents": how-to/receipt-processing.md
     - "Build a Data Analysis Chatbot": how-to/data-analysis-agentbot.md
     - "AgentBot with MCP tools": how-to/agent-mcp-tools.md
+    - "Responses-only models": how-to/responses-api-models.md
   - Tutorials:
     - "SimpleBot Tutorial": tutorials/simplebot.md
     - "StructuredBot Tutorial": tutorials/structuredbot.md
@@ -80,6 +81,9 @@ nav:
     - "QueryBot (RAG)":
       - "LLD": designs/querybot/LLD.md
       - "EARS": designs/querybot/querybot-EARS.md
+    - "Responses-only models":
+      - "LLD": designs/responses-api/LLD.md
+      - "EARS": designs/responses-api/responses-api-EARS.md
     - "Embedded document stores":
       - "LLD": designs/docstore/LLD.md
       - "SQLite-vec EARS": designs/docstore/sqlite-vec-EARS.md

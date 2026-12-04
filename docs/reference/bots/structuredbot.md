@@ -51,7 +51,7 @@ def __init__(
   returning invalid data if validation fails after retries. If `False`,
   raises `ValidationError` on failure.
 
-- **completion_kwargs**: Additional keyword arguments to pass to the completion function.
+- **completion_kwargs**: Additional keyword arguments to pass to the completion function. `api="responses"` is supported; see [Responses-only models](../../how-to/responses-api-models.md).
 
 ### Model Support
 
@@ -62,6 +62,7 @@ StructuredBot requires models that support both `response_format` and
 - `anthropic/claude-3-5-sonnet`, `anthropic/claude-3-opus`
 - `gemini/gemini-1.5-pro-latest`
 - `ollama_chat/*` (with structured output support)
+- `responses/<id>` and Copilot Responses-only models with catalog schema support (see [Responses-only models](../../how-to/responses-api-models.md))
 
 If a model doesn't support structured outputs, `StructuredBot` will raise a `ValueError` at initialization.
 
