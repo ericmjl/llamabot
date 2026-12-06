@@ -220,15 +220,22 @@ def resolve_endpoint(
     return candidates[0], False
 
 
-def append_extracted_graph(store: Any, graph: ExtractedGraph) -> None:
+def append_extracted_graph(
+    store: Any,
+    graph: ExtractedGraph,
+    upsert_entity: Callable[[Entity], None] | None = None,
+) -> None:
     """Upsert an extracted graph onto a store that implements entity helpers.
 
     :param store: Graph store with ``upsert_entity``, ``upsert_relation``,
         ``entities_for_name``, and ``replace_stub_entity``.
     :param graph: Entities and relations to add.
+    :param upsert_entity: Optional entity writer for this append.
     """
+    if upsert_entity is None:
+        upsert_entity = store.upsert_entity
     for entity in graph.entities:
-        store.upsert_entity(entity)
+        upsert_entity(entity)
         store.replace_stub_entity(entity)
     for relation in graph.relations:
         source, write_source = resolve_endpoint(
@@ -238,9 +245,9 @@ def append_extracted_graph(store: Any, graph: ExtractedGraph) -> None:
             relation.target, graph.entities, store.entities_for_name(relation.target)
         )
         if write_source:
-            store.upsert_entity(source)
+            upsert_entity(source)
         if write_target:
-            store.upsert_entity(target)
+            upsert_entity(target)
         store.upsert_relation(source.node_id(), relation, target.node_id())
 
 
