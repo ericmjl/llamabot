@@ -412,9 +412,7 @@ def test_ladybug_reopen_drops_stale_native_indexes(tmp_path: Path):
         "CALL CREATE_FTS_INDEX('Entity', 'entity_fts', ['text', 'name', 'label'])"
     )
     loaded = {
-        row["index_name"]
-        for row in store.index_rows()
-        if row.get("extension_loaded")
+        row["index_name"] for row in store.index_rows() if row.get("extension_loaded")
     }
     assert {"entity_vec", "entity_fts"} <= loaded
     store.close()
@@ -427,7 +425,9 @@ def test_ladybug_reopen_drops_stale_native_indexes(tmp_path: Path):
     assert stale_native_index_rows(reopened.index_rows()) == []
     reopened.append(
         ExtractedGraph(
-            entities=[Entity(name="Dana", label="Person", properties={"role": "editor"})],
+            entities=[
+                Entity(name="Dana", label="Person", properties={"role": "editor"})
+            ],
             relations=[],
         )
     )
