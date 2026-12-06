@@ -384,13 +384,16 @@ def test_stale_native_index_rows_filters_by_extension_loaded():
     assert stale_native_index_rows([]) == []
 
 
-def test_ladybug_reopen_drops_stale_native_indexes(tmp_path: Path):
-    """Reopening a store with legacy native indexes keeps writes working.
+def test_ladybug_reopen_with_stale_native_indexes(tmp_path: Path):
+    """Reopening a store with legacy native indexes heals or explains clearly.
 
     Older versions of LadybugGraphStore created HNSW/FTS indexes. Ladybug
-    0.23.1 persists them but cannot load them after reopen, and any insert
-    into the indexed table then fails at bind time. The constructor must
-    drop those stale indexes so append works again.
+    persists them but cannot restore them after reopen, and any insert
+    into the indexed table then fails at bind time. On Ladybug 0.23.1 the
+    drop also fails (the drop procedures read index config that was never
+    restored), so the constructor raises a clear error pointing at
+    reset(). Where Ladybug can drop the index, the constructor must heal
+    the store and keep writes working.
     """
     pytest.importorskip(
         "ladybug",
@@ -417,11 +420,20 @@ def test_ladybug_reopen_drops_stale_native_indexes(tmp_path: Path):
     assert {"entity_vec", "entity_fts"} <= loaded
     store.close()
 
-    reopened = LadybugGraphStore(
-        graph_name="stale_idx_kg",
-        storage_path=tmp_path,
-        embedder=token_embedder,
-    )
+    try:
+        reopened = LadybugGraphStore(
+            graph_name="stale_idx_kg",
+            storage_path=tmp_path,
+            embedder=token_embedder,
+        )
+    except RuntimeError as exc:
+        # Ladybug 0.23.1 cannot drop a stale index that lives inside a
+        # named graph. The store must surface that at open with recovery
+        # steps instead of failing cryptically on the first append.
+        assert "stale" in str(exc)
+        assert "reset()" in str(exc)
+        return
+
     assert stale_native_index_rows(reopened.index_rows()) == []
     reopened.append(
         ExtractedGraph(

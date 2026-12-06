@@ -294,6 +294,12 @@ class LadybugGraphStore(AbstractGraphStore):
         writable-only-in-a-fresh-process. Only HNSW/FTS indexes are touched;
         Ladybug names their types ``HNSW`` and ``FTS``.
 
+        On Ladybug 0.23.1 the drop itself fails for indexes inside named
+        graphs: the drop procedures read the index config, which was not
+        restored after reopen. This then raises the error below so the
+        problem surfaces at open with recovery steps, not as a cryptic
+        failure on the first append.
+
         :raises RuntimeError: When a stale index cannot be dropped. The store
             is then readable but not writable; ``reset()`` or deleting the
             database file recovers it.
