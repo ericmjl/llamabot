@@ -118,6 +118,8 @@ CREATE REL TABLE IF NOT EXISTS Relation(
 
 `INSTALL VECTOR` / `LOAD VECTOR` and `INSTALL FTS` / `LOAD FTS` run on the connection **before** `USE GRAPH`. Native `CREATE_VECTOR_INDEX` / `CREATE_FTS_INDEX` are **not** persisted: Ladybug 0.23.1 keeps those indexes on disk, but after close/reopen `SHOW_INDEXES` reports `extension_loaded=False` even after LOAD, and `MERGE` then fails with “Trying to insert into an index on table Entity but its extension is not loaded.” Retrieve therefore ranks stored embeddings in Python and matches query tokens against `text`, then fuses the two rankings with reciprocal rank fusion. If a same-session index is already loaded (`extension_loaded=True`), retrieve may query it and still fuse vector and FTS lists with RRF instead of truncating FTS hits behind vector hits.
 
+Because a stale unloadable index blocks every insert into its table, the constructor also drops any persisted HNSW/FTS index whose `extension_loaded` flag is false (`CALL DROP_VECTOR_INDEX` / `CALL DROP_FTS_INDEX`). This heals databases created by earlier versions that did create native indexes. If the drop itself fails, construction raises a `RuntimeError` pointing at `reset()` or deleting the database file.
+
 `query(cypher, params=None)` is a Cypher escape hatch on the current graph.
 
 `reset` drops the named graph and recreates the schema. `close` closes the Ladybug connection and database so a later process can reopen the same file.
