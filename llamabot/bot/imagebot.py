@@ -124,12 +124,17 @@ class ImageReference(str):
 class ImageBot:
     """ImageBot class for generating images.
 
-    :param model: The model to use. Defaults to "dall-e-3".
+    :param model: The LiteLLM image generation model. Defaults to
+        ``"openai/gpt-image-2.6-sunburst"``. The ``openai/`` prefix makes
+        provider routing work on LiteLLM versions whose bundled price table
+        does not list this model.
     :param size: The size of the image to generate. Defaults to "1024x1024".
     :param quality: Optional quality setting for models that support it.
     :param n: The number of images to generate. Defaults to 1.
-    :param response_format: The LiteLLM image response format to request.
-        Defaults to "url".
+    :param response_format: Optional LiteLLM image response format
+        (``"url"`` or ``"b64_json"``). Defaults to ``None``, which omits
+        the parameter so the provider can choose. GPT Image models do not
+        support ``response_format``.
     :param api_key: Optional API key to pass through to LiteLLM.
     :param api_base: Optional API base URL to pass through to LiteLLM.
     :param api_version: Optional API version to pass through to LiteLLM.
@@ -143,11 +148,11 @@ class ImageBot:
 
     def __init__(
         self,
-        model: str = "dall-e-3",
+        model: str = "openai/gpt-image-2.6-sunburst",
         size: str = "1024x1024",
         quality: Optional[str] = None,
         n: int = 1,
-        response_format: str = "url",
+        response_format: Optional[str] = None,
         api_key: Optional[str] = None,
         api_base: Optional[str] = None,
         api_version: Optional[str] = None,

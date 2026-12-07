@@ -10,12 +10,13 @@ including OpenAI, Azure OpenAI, Vertex AI, Bedrock, OpenRouter, and Recraft.
 class ImageBot:
     """ImageBot class for generating images.
 
-    :param model: The model to use. Defaults to "dall-e-3".
+    :param model: The LiteLLM image generation model. Defaults to
+        ``"openai/gpt-image-2.6-sunburst"``.
     :param size: The size of the image to generate. Defaults to "1024x1024".
     :param quality: Optional quality setting for models that support it.
     :param n: The number of images to generate. Defaults to 1.
-    :param response_format: The LiteLLM image response format to request.
-        Defaults to "url".
+    :param response_format: Optional LiteLLM image response format.
+        Defaults to None, which omits the parameter so the provider can choose.
     :param api_key: Optional API key to pass through to LiteLLM.
     :param api_base: Optional API base URL to pass through to LiteLLM.
     :param api_version: Optional API version to pass through to LiteLLM.
@@ -30,11 +31,11 @@ class ImageBot:
 ```python
 def __init__(
     self,
-    model: str = "dall-e-3",
+    model: str = "openai/gpt-image-2.6-sunburst",
     size: str = "1024x1024",
     quality: Optional[str] = None,
     n: int = 1,
-    response_format: str = "url",
+    response_format: Optional[str] = None,
     api_key: Optional[str] = None,
     api_base: Optional[str] = None,
     api_version: Optional[str] = None,
@@ -45,27 +46,30 @@ def __init__(
 
 ### Constructor Parameters
 
-- **model** (`str`, default: `"dall-e-3"`): The LiteLLM image generation model
-  to use. Examples include `"dall-e-3"`, `"gpt-image-1"`,
-  `"openrouter/google/gemini-2.5-flash-image"`, and provider-prefixed models
-  such as `"azure/<deployment-name>"`.
+- **model** (`str`, default: `"openai/gpt-image-2.6-sunburst"`): The LiteLLM
+  image generation model to use. The `openai/` prefix is required so LiteLLM
+  can infer the OpenAI provider. Other examples include
+  `"openai/gpt-image-2.6-flare"` (faster, everyday generation),
+  `"openrouter/google/gemini-2.5-flash-image"`, `"ollama/<local-image-model>"`,
+  and provider-prefixed models such as `"azure/<deployment-name>"`.
 
 - **size** (`str`, default: `"1024x1024"`): The size of the image to generate.
-  For DALL-E 3, valid sizes are `"1024x1024"`, `"1792x1024"`, and
-  `"1024x1792"`. For DALL-E 2, valid sizes are `"256x256"`, `"512x512"`, and
-  `"1024x1024"`.
+  GPT Image 2.6 accepts `"1024x1024"` (square), `"1536x1024"` (landscape),
+  `"1024x1536"` (portrait), and `"auto"`. Other providers define their own
+  size values.
 
 - **quality** (`Optional[str]`, default: `None`): Optional image quality setting.
-  This is model-specific; for example, DALL-E 3 accepts `"standard"` and `"hd"`,
-  while other providers may use values such as `"high"`, `"medium"`, or `"low"`.
-  When omitted, LiteLLM lets the provider choose its default.
+  This is model-specific; GPT Image 2.6 accepts `"auto"`, `"low"`, `"medium"`,
+  `"high"`, `"xhigh"`, and `"max"`. When omitted, LiteLLM lets the provider
+  choose its default.
 
 - **n** (`int`, default: `1`): The number of images to generate.
-  For DALL-E 3, this must be 1. For DALL-E 2, can be 1-10.
 
-- **response_format** (`str`, default: `"url"`): The response format to request
-  from LiteLLM. Use `"url"` for URL-backed images or `"b64_json"` for base64
-  image data when supported by the provider.
+- **response_format** (`Optional[str]`, default: `None`): The response format
+  to request from LiteLLM when the provider supports it. Use `"url"` for
+  URL-backed images or `"b64_json"` for base64 image data. GPT Image models
+  do not support this parameter; leave it unset and ImageBot will use the
+  URL or base64 payload the provider returns.
 
 - **api_key** (`Optional[str]`, default: `None`): API key to pass to LiteLLM.
   If omitted, LiteLLM uses the provider's environment variable conventions.
@@ -163,7 +167,8 @@ image_path = bot("A watercolor red panda reading a book")
 - **size** (`str`): The image size
 - **quality** (`str`): The image quality setting
 - **n** (`int`): The number of images to generate
-- **response_format** (`str`): The requested LiteLLM image response format
+- **response_format** (`Optional[str]`): The requested LiteLLM image response
+  format, or `None` to omit it
 - **api_key** (`Optional[str]`): The optional API key passed to LiteLLM
 - **api_base** (`Optional[str]`): The optional API base passed to LiteLLM
 - **api_version** (`Optional[str]`): The optional API version passed to LiteLLM
@@ -187,9 +192,9 @@ image_path = bot("A futuristic cityscape at night")
 import llamabot as lmb
 
 bot = lmb.ImageBot(
-    model="dall-e-3",
-    size="1792x1024",
-    quality="hd",
+    model="openai/gpt-image-2.6-sunburst",
+    size="1536x1024",
+    quality="high",
 )
 
 image_path = bot("A detailed landscape painting")
@@ -221,18 +226,35 @@ image_path = bot(
 )
 ```
 
-### Using DALL-E 2
+### Faster OpenAI image generation
+
+Use Flare when latency matters more than the extra detail Sunburst provides:
 
 ```python
 import llamabot as lmb
 
 bot = lmb.ImageBot(
-    model="dall-e-2",
-    size="512x512",
-    n=3  # Can generate multiple images with DALL-E 2
+    model="openai/gpt-image-2.6-flare",
+    size="1024x1024",
+    quality="medium",
 )
 
-image_paths = [bot("A cat wearing sunglasses") for _ in range(3)]
+image_path = bot("A cat wearing sunglasses")
+```
+
+### Local generation with Ollama
+
+```python
+import llamabot as lmb
+
+bot = lmb.ImageBot(
+    model="ollama/x/flux2-klein:latest",
+    api_base="http://localhost:11434",
+    style="watercolor illustration, bold saturated colors",
+)
+
+image = bot("a capybara sitting on an alligator")
+image.save("capybara.png")
 ```
 
 ## Requirements
