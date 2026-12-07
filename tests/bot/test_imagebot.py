@@ -11,7 +11,11 @@ from PIL import Image
 import pytest
 
 from llamabot import ImageBot
-from llamabot.bot.imagebot import ImageReference
+from llamabot.bot.imagebot import (
+    ImageReference,
+    image_generation_kwargs_for_bot,
+    model_uses_ollama_image_api,
+)
 
 
 def image_response(
@@ -29,11 +33,12 @@ def image_response(
 def test_initialization_defaults():
     """Test the initialization of the ImageBot class with default parameters."""
     bot = ImageBot()
-    assert bot.model == "dall-e-3"
+    assert bot.model == "openai/gpt-image-2.6-sunburst"
     assert bot.size == "1024x1024"
     assert bot.quality is None
     assert bot.n == 1
-    assert bot.response_format == "url"
+    assert bot.response_format is None
+    assert model_uses_ollama_image_api(bot.model) is False
     assert bot.api_key is None
     assert bot.api_base is None
     assert bot.api_version is None
@@ -162,11 +167,10 @@ def test_call_prepends_style_to_prompt(mocker):
 
     assert isinstance(result, ImageReference)
     image_generation.assert_called_once_with(
-        model="dall-e-3",
+        model="openai/gpt-image-2.6-sunburst",
         prompt="cinematic photography, 35mm, a red apple on a table",
         size="1024x1024",
         n=1,
-        response_format="url",
         timeout=600,
     )
 
@@ -183,13 +187,29 @@ def test_call_without_style_passes_prompt_unchanged(mocker):
     bot("test prompt")
 
     image_generation.assert_called_once_with(
-        model="dall-e-3",
+        model="openai/gpt-image-2.6-sunburst",
         prompt="test prompt",
         size="1024x1024",
         n=1,
-        response_format="url",
         timeout=600,
     )
+
+
+def test_default_generation_kwargs_omit_unsupported_gpt_image_params():
+    """Test that the default model is prefixed and omits GPT Image-unsupported params.
+
+    LiteLLM 1.80.15's GPTImageGenerationConfig rejects ``response_format``,
+    so the default ImageBot path must not send it.
+    """
+    bot = ImageBot()
+    kwargs = image_generation_kwargs_for_bot(bot, "test prompt")
+
+    assert kwargs["model"] == "openai/gpt-image-2.6-sunburst"
+    assert kwargs["prompt"] == "test prompt"
+    assert kwargs["n"] == 1
+    assert kwargs["size"] == "1024x1024"
+    assert "response_format" not in kwargs
+    assert "quality" not in kwargs
 
 
 def test_call_raises_when_litellm_returns_no_images(mocker):

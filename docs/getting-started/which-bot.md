@@ -197,7 +197,7 @@ person = bot("John is 25 years old. Email: john@example.com")
 
 - You need to generate images from text prompts
 - You're building creative applications
-- You need DALL-E or another LiteLLM-supported image generation provider
+- You need GPT Image or another LiteLLM-supported image generation provider
 
 **Example scenarios:**
 
