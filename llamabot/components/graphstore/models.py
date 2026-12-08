@@ -50,6 +50,9 @@ class Relation(BaseModel):
     :param relation: Relationship type.
     :param target: Name of the target entity.
     :param properties: Optional extra attributes.
+    :param quote: Verbatim sentence(s) from the source text that support this
+        relation. Must be copied exactly, not paraphrased; see
+        :func:`verify_quotes`.
     """
 
     source: str = Field(description="Name of the source entity")
@@ -59,6 +62,23 @@ class Relation(BaseModel):
         default_factory=dict,
         description="Optional extra attributes as a JSON object",
     )
+    quote: str | None = Field(
+        default=None,
+        description=(
+            "Verbatim supporting sentence(s) copied exactly from the source "
+            "text; do not paraphrase. Omit if the text does not state it."
+        ),
+    )
+
+    def store_properties(self) -> dict[str, Any]:
+        """Return properties including the quote, for persistence.
+
+        :return: ``properties`` with ``quote`` added when present.
+        """
+        props = dict(self.properties)
+        if self.quote:
+            props.setdefault("quote", self.quote)
+        return props
 
 
 class ExtractedGraph(BaseModel):

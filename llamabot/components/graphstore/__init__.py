@@ -4,6 +4,8 @@ from llamabot.components.graphstore.extract import (
     EXTRACT_GRAPH_SYSTEM_PROMPT,
     KnowledgeGraphBot,
     extract_graph,
+    normalize_for_match,
+    verify_quotes,
 )
 from llamabot.components.graphstore.ladybug import LadybugGraphStore
 from llamabot.components.graphstore.models import (
@@ -28,4 +30,6 @@ __all__ = [
     "RetrievedSubgraph",
     "extract_graph",
     "format_subgraph",
+    "normalize_for_match",
+    "verify_quotes",
 ]

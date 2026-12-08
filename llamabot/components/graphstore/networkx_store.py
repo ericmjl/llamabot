@@ -130,13 +130,13 @@ class NetworkXGraphStore(AbstractGraphStore):
         if edge_data:
             for data in edge_data.values():
                 if data.get("relation") == relation.relation:
-                    data["properties"] = dict(relation.properties)
+                    data["properties"] = relation.store_properties()
                     return
         self.graph.add_edge(
             source_id,
             target_id,
             relation=relation.relation,
-            properties=dict(relation.properties),
+            properties=relation.store_properties(),
         )
 
     def ids_for_name(self, name: str) -> list[str]:

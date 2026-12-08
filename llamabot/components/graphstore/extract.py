@@ -14,8 +14,55 @@ EXTRACT_GRAPH_SYSTEM_PROMPT = (
     "entity type (Person, Organization, Place, Concept, and similar). "
     "Relation types should be short verbs or verb phrases in a stable style "
     "(KNOWS, WORKS_AT, LOCATED_IN, PART_OF). "
-    "Do not invent facts that are not in the text."
+    "Do not invent facts that are not in the text.\n\n"
+    "QUOTE RULE (most important): every relation must carry a `quote` that is "
+    "the exact sentence or passage from the source text supporting it. Copy "
+    "the text character for character. Prefer the speaker's own words over "
+    "any summary. If the document has a summary or abstract, do NOT quote "
+    "from it; quote the body. If you cannot find an exact supporting passage, "
+    "omit the relation rather than paraphrasing."
 )
+
+
+def normalize_for_match(text: str) -> str:
+    """Lowercase, collapse whitespace, and strip punctuation for fuzzy containment.
+
+    :param text: Text to normalize.
+    :return: Normalized text.
+    """
+    import re
+
+    text = text.lower().replace("\u2019", "'").replace("\u201c", '"').replace("\u201d", '"')
+    text = re.sub(r"[^a-z0-9 ]+", " ", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def verify_quotes(graph: ExtractedGraph, source_text: str) -> tuple[ExtractedGraph, list[str]]:
+    """Drop relations whose quote is not actually present in the source text.
+
+    A paraphrase is not evidence. Returns a filtered copy of ``graph`` keeping
+    only relations whose ``quote`` appears in ``source_text`` (after
+    whitespace/punctuation normalization), plus a reason for each dropped
+    relation. Relations without a quote are kept.
+
+    :param graph: Extracted graph to verify.
+    :param source_text: The text it was extracted from.
+    :return: (verified graph, list of drop reasons).
+    """
+    normalized = normalize_for_match(source_text)
+    kept, dropped = [], []
+    for relation in graph.relations:
+        if not relation.quote:
+            kept.append(relation)
+            continue
+        if normalize_for_match(relation.quote) in normalized:
+            kept.append(relation)
+        else:
+            dropped.append(
+                f"{relation.source} -[{relation.relation}]-> {relation.target}: "
+                f"quote not found in source (paraphrase?): {relation.quote[:80]!r}"
+            )
+    return ExtractedGraph(entities=graph.entities, relations=kept), dropped
 
 
 class KnowledgeGraphBot:

@@ -675,3 +675,71 @@ def test_cosine_similarity_rejects_dimension_mismatch():
     """Cosine similarity raises when vector widths differ."""
     with pytest.raises(ValueError, match="Embedding dimensions differ"):
         cosine_similarity([1.0, 0.0], [1.0])
+
+
+# ---------------------------------------------------------------- quote fidelity
+
+def test_relation_quote_rides_into_store_properties():
+    """A relation's quote is persisted alongside its properties."""
+    from llamabot.components.graphstore.models import Entity, ExtractedGraph, Relation
+    from llamabot.components.graphstore.networkx_store import NetworkXGraphStore
+    from llamabot.components.graphstore.store import AbstractGraphStore
+
+    class Dummy:
+        def __call__(self, text: str, **_ignored) -> list[float]:
+            return [0.0, 1.0]
+
+    store = NetworkXGraphStore(embedder=Dummy())
+    graph = ExtractedGraph(
+        entities=[Entity(name="Alice", label="Person"), Entity(name="Acme", label="Org")],
+        relations=[Relation(source="Alice", relation="WORKS_AT", target="Acme",
+                            quote="Alice said she works at Acme.")],
+    )
+    store.append(graph)
+    props = store.graph.get_edge_data("Person:Alice", "Org:Acme")
+    assert any(d["properties"].get("quote") == "Alice said she works at Acme." for d in props.values())
+
+
+def test_verify_quotes_drops_paraphrase_keeps_verbatim():
+    """Paraphrased quotes are dropped with a reason; exact quotes survive."""
+    from llamabot.components.graphstore.extract import verify_quotes
+    from llamabot.components.graphstore.models import Entity, ExtractedGraph, Relation
+
+    source = "Bill Gargano said the largest pharma spent 3.8 billion dollars on its LLM."
+    graph = ExtractedGraph(
+        entities=[Entity(name="Bill Gargano", label="Person")],
+        relations=[
+            Relation(source="Bill Gargano", relation="CITES_STAT", target="3.8B spend",
+                     quote="the largest pharma spent 3.8 billion dollars on its LLM"),
+            Relation(source="Bill Gargano", relation="CITES_STAT", target="60% layoffs",
+                     quote="the pharma laid off sixty percent of validators"),  # paraphrase
+            Relation(source="Bill Gargano", relation="SPOKE_AT", target="Conference"),  # no quote: kept
+        ],
+    )
+    verified, dropped = verify_quotes(graph, source)
+    assert len(verified.relations) == 2
+    assert len(dropped) == 1 and "paraphrase" in dropped[0]
+
+
+def test_verify_quotes_tolerates_curly_quotes_and_whitespace():
+    """Normalization lets a quote match despite typographic apostrophes and line breaks."""
+    from llamabot.components.graphstore.extract import verify_quotes
+    from llamabot.components.graphstore.models import Entity, ExtractedGraph, Relation
+
+    source = "It’s the FDA’s top focus,\n  and auditors look for trends."
+    graph = ExtractedGraph(
+        entities=[Entity(name="FDA", label="Org")],
+        relations=[Relation(source="FDA", relation="FOCUSES_ON", target="trends",
+                            quote="It's the FDA's top focus, and auditors look for trends.")],
+    )
+    verified, dropped = verify_quotes(graph, source)
+    assert len(verified.relations) == 1 and dropped == []
+
+
+def test_relation_without_quote_still_works():
+    """Backward compatibility: relations without quotes construct and persist."""
+    from llamabot.components.graphstore.models import Relation
+
+    r = Relation(source="A", relation="KNOWS", target="B")
+    assert r.quote is None
+    assert r.store_properties() == {}
