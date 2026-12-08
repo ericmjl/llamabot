@@ -305,7 +305,7 @@ class LadybugGraphStore(AbstractGraphStore):
                 "src": source_id,
                 "tgt": target_id,
                 "rel": relation.relation,
-                "properties": dump_properties(relation.properties),
+                "properties": dump_properties(relation.store_properties()),
             },
         )
 
