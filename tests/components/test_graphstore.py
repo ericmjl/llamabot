@@ -743,3 +743,32 @@ def test_relation_without_quote_still_works():
     r = Relation(source="A", relation="KNOWS", target="B")
     assert r.quote is None
     assert r.store_properties() == {}
+
+
+def test_find_passage_returns_surrounding_context():
+    """Given a verified quote, return the surrounding sentence-bounded passage."""
+    from llamabot.components.graphstore.extract import find_passage
+
+    filler = ("Logistics and housekeeping continue at length. ") * 40   # ~2,300 chars
+    closing = (" Questions were deferred to the panel. ") * 40
+    source = (
+        filler
+        + "Bill Gargano took the stage. The largest pharma spent 3.8 billion dollars on its LLM. "
+        + "He said they report about sixty percent confidence. Then he moved on to drift. "
+        + closing
+    )
+    quote = "The largest pharma spent 3.8 billion dollars on its LLM."
+    passage = find_passage(quote, source, radius=150)
+    assert passage is not None
+    assert quote in passage
+    assert "sixty percent confidence" in passage      # context after the quote
+    assert "Bill Gargano took the stage" in passage   # context before the quote
+    assert passage.count("Logistics") < 5             # bounded: not the whole document
+    assert passage.count("deferred to the panel") < 5
+    assert len(passage) < 150 * 2 + len(quote) + 200  # roughly the requested window
+
+
+def test_find_passage_returns_none_when_quote_absent():
+    from llamabot.components.graphstore.extract import find_passage
+
+    assert find_passage("not in the text", "some other text") is None
