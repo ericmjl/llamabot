@@ -4,6 +4,7 @@ from llamabot.components.graphstore.extract import (
     EXTRACT_GRAPH_SYSTEM_PROMPT,
     KnowledgeGraphBot,
     extract_graph,
+    find_passage,
     normalize_for_match,
     verify_quotes,
 )
@@ -29,6 +30,7 @@ __all__ = [
     "Relation",
     "RetrievedSubgraph",
     "extract_graph",
+    "find_passage",
     "format_subgraph",
     "normalize_for_match",
     "verify_quotes",
