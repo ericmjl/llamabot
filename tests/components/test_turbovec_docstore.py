@@ -86,6 +86,17 @@ def test_turbovec_extend_avoids_duplicates(turbovec_store):
     assert len(turbovec_store.existing_records) == 2
 
 
+def test_turbovec_extend_skips_repeats_within_batch(turbovec_store):
+    """Test that extend stores a document repeated inside one batch only once."""
+    turbovec_store.reset()
+
+    turbovec_store.extend(["Document one", "Document one", "Document two"])
+
+    assert turbovec_store.existing_records == ["Document one", "Document two"]
+    assert len(turbovec_store.id_to_doc) == 2
+    assert turbovec_store.retrieve("Document", n_results=3).count("Document one") == 1
+
+
 def test_turbovec_retrieve_empty(turbovec_store):
     """Test retrieve on an empty store returns empty list."""
     turbovec_store.reset()

@@ -47,6 +47,25 @@ def shared_sentence_transformer(model_name: str) -> Any:
     return transformer
 
 
+def new_unique_documents(
+    documents: list[str], existing_records: list[str]
+) -> list[str]:
+    """Return the documents that are not stored yet, each listed once.
+
+    A batch can repeat a document (for example, identical chunks from
+    different files). Only its first copy is kept, so ``extend`` does not
+    store the same text twice.
+
+    :param documents: Documents to add, possibly with repeats.
+    :param existing_records: Documents already in the store.
+    :return: New documents in their original order, without repeats.
+    """
+    existing = set(existing_records)
+    return [
+        document for document in dict.fromkeys(documents) if document not in existing
+    ]
+
+
 class AbstractDocumentStore:
     """Abstract document store for LlamaBot."""
 
@@ -444,10 +463,13 @@ class LanceDBDocStore(AbstractDocumentStore):
             partition_list = [None] * len(documents)
 
         stuff_to_add = []
+        added_documents = []
+        seen = set(self.existing_records)
         for i, doc in enumerate(documents):
-            # Skip if document already exists
-            if doc in self.existing_records:
+            # Skip documents already stored or repeated earlier in this batch
+            if doc in seen:
                 continue
+            seen.add(doc)
 
             # Create document entry
             if self.enable_partitioning:
@@ -455,11 +477,12 @@ class LanceDBDocStore(AbstractDocumentStore):
             else:
                 entry = {"document": doc}
             stuff_to_add.append(entry)
+            added_documents.append(doc)
 
         # Use add instead of merge_insert to avoid schema conflicts
         if stuff_to_add:
             self.table.add(stuff_to_add)
-            self.existing_records.extend(documents)
+            self.existing_records.extend(added_documents)
             # Count as one operation (batch insert)
             self._operation_count += 1
             self._maybe_optimize()
@@ -776,7 +799,7 @@ class TurboVecDocStore(AbstractDocumentStore):
 
         :param documents: The documents to append.
         """
-        new_docs = [d for d in documents if d not in self.existing_records]
+        new_docs = new_unique_documents(documents, self.existing_records)
         if not new_docs:
             return
 
@@ -1197,9 +1220,7 @@ class SQLiteVecDocStore(AbstractDocumentStore):
 
         :param documents: The documents to append.
         """
-        new_docs = [
-            document for document in documents if document not in self.existing_records
-        ]
+        new_docs = new_unique_documents(documents, self.existing_records)
         if not new_docs:
             return
         vectors = self.embed_texts(new_docs)
@@ -1535,9 +1556,7 @@ class DuckDBDocStore(AbstractDocumentStore):
 
         :param documents: The documents to append.
         """
-        new_docs = [
-            document for document in documents if document not in self.existing_records
-        ]
+        new_docs = new_unique_documents(documents, self.existing_records)
         if not new_docs:
             return
         vectors = self.embed_texts(new_docs)
