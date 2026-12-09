@@ -359,6 +359,23 @@ def test_lancedb_append_avoid_duplicates():
         store.reset()
 
 
+def test_lancedb_extend_skips_stored_and_repeated_documents():
+    """extend stores each new document once and tracks only what it added."""
+    with tempfile.TemporaryDirectory() as temp_dir:
+        store = LanceDBDocStore(
+            table_name="test_lancedb_extend_repeats", storage_path=Path(temp_dir)
+        )
+        store.reset()
+
+        store.append("Document one")
+        store.extend(["Document one", "Document two", "Document two"])
+
+        assert store.existing_records == ["Document one", "Document two"]
+        assert store.table.count_rows() == 2
+
+        store.reset()
+
+
 # Partitioning tests
 def test_lancedb_partitioning_append():
     """Test LanceDBDocStore append with partitioning."""

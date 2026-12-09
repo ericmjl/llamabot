@@ -159,6 +159,13 @@ def test_sqlite_vec_extend_avoids_duplicates(sqlite_store) -> None:
     assert len(sqlite_store.existing_records) == 2
 
 
+def test_sqlite_vec_extend_skips_repeats_within_batch(sqlite_store) -> None:
+    """extend stores a document repeated inside one batch only once."""
+    sqlite_store.extend(["Document one", "Document one", "Document two"])
+    assert sqlite_store.existing_records == ["Document one", "Document two"]
+    assert sqlite_store.retrieve("Document", n_results=3).count("Document one") == 1
+
+
 def test_sqlite_vec_retrieve_empty(sqlite_store) -> None:
     """retrieve on an empty store returns an empty list."""
     assert sqlite_store.retrieve("anything", n_results=5) == []
