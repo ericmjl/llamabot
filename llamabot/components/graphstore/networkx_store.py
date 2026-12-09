@@ -12,8 +12,8 @@ from llamabot.components.graphstore.models import (
     RetrievedSubgraph,
 )
 from llamabot.components.graphstore.store import (
-    AbstractGraphStore,
     STUB_LABEL,
+    AbstractGraphStore,
     append_extracted_graph,
     default_embedder,
     rank_seed_ids,

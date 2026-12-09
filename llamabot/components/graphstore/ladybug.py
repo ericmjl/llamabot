@@ -15,8 +15,8 @@ from llamabot.components.graphstore.models import (
     RetrievedSubgraph,
 )
 from llamabot.components.graphstore.store import (
-    AbstractGraphStore,
     STUB_LABEL,
+    AbstractGraphStore,
     append_extracted_graph,
     default_embedder,
     dump_properties,
@@ -183,8 +183,7 @@ class LadybugGraphStore(AbstractGraphStore):
         if self.graph_name not in self.graph_names():
             self.execute(f"CREATE GRAPH `{self.graph_name}` ANY")
         self.use_graph()
-        self.execute(
-            f"""
+        self.execute(f"""
             CREATE NODE TABLE IF NOT EXISTS Entity(
               id STRING PRIMARY KEY,
               name STRING,
@@ -193,17 +192,14 @@ class LadybugGraphStore(AbstractGraphStore):
               text STRING,
               embedding FLOAT[{self.embedding_dim}]
             )
-            """
-        )
-        self.execute(
-            """
+            """)
+        self.execute("""
             CREATE REL TABLE IF NOT EXISTS Relation(
               FROM Entity TO Entity,
               relation STRING,
               properties STRING
             )
-            """
-        )
+            """)
         self.ensure_embedding_dim()
 
     def stored_embedding_dim(self) -> int | None:

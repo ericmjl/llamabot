@@ -679,11 +679,11 @@ def test_cosine_similarity_rejects_dimension_mismatch():
 
 # ---------------------------------------------------------------- quote fidelity
 
+
 def test_relation_quote_rides_into_store_properties():
     """A relation's quote is persisted alongside its properties."""
     from llamabot.components.graphstore.models import Entity, ExtractedGraph, Relation
     from llamabot.components.graphstore.networkx_store import NetworkXGraphStore
-    from llamabot.components.graphstore.store import AbstractGraphStore
 
     class Dummy:
         def __call__(self, text: str, **_ignored) -> list[float]:
@@ -691,13 +691,25 @@ def test_relation_quote_rides_into_store_properties():
 
     store = NetworkXGraphStore(embedder=Dummy())
     graph = ExtractedGraph(
-        entities=[Entity(name="Alice", label="Person"), Entity(name="Acme", label="Org")],
-        relations=[Relation(source="Alice", relation="WORKS_AT", target="Acme",
-                            quote="Alice said she works at Acme.")],
+        entities=[
+            Entity(name="Alice", label="Person"),
+            Entity(name="Acme", label="Org"),
+        ],
+        relations=[
+            Relation(
+                source="Alice",
+                relation="WORKS_AT",
+                target="Acme",
+                quote="Alice said she works at Acme.",
+            )
+        ],
     )
     store.append(graph)
     props = store.graph.get_edge_data("Person:Alice", "Org:Acme")
-    assert any(d["properties"].get("quote") == "Alice said she works at Acme." for d in props.values())
+    assert any(
+        d["properties"].get("quote") == "Alice said she works at Acme."
+        for d in props.values()
+    )
 
 
 def test_verify_quotes_drops_paraphrase_keeps_verbatim():
@@ -705,15 +717,27 @@ def test_verify_quotes_drops_paraphrase_keeps_verbatim():
     from llamabot.components.graphstore.extract import verify_quotes
     from llamabot.components.graphstore.models import Entity, ExtractedGraph, Relation
 
-    source = "Bill Gargano said the largest pharma spent 3.8 billion dollars on its LLM."
+    source = (
+        "Bill Gargano said the largest pharma spent 3.8 billion dollars on its LLM."
+    )
     graph = ExtractedGraph(
         entities=[Entity(name="Bill Gargano", label="Person")],
         relations=[
-            Relation(source="Bill Gargano", relation="CITES_STAT", target="3.8B spend",
-                     quote="the largest pharma spent 3.8 billion dollars on its LLM"),
-            Relation(source="Bill Gargano", relation="CITES_STAT", target="60% layoffs",
-                     quote="the pharma laid off sixty percent of validators"),  # paraphrase
-            Relation(source="Bill Gargano", relation="SPOKE_AT", target="Conference"),  # no quote: kept
+            Relation(
+                source="Bill Gargano",
+                relation="CITES_STAT",
+                target="3.8B spend",
+                quote="the largest pharma spent 3.8 billion dollars on its LLM",
+            ),
+            Relation(
+                source="Bill Gargano",
+                relation="CITES_STAT",
+                target="60% layoffs",
+                quote="the pharma laid off sixty percent of validators",
+            ),  # paraphrase
+            Relation(
+                source="Bill Gargano", relation="SPOKE_AT", target="Conference"
+            ),  # no quote: kept
         ],
     )
     verified, dropped = verify_quotes(graph, source)
@@ -729,8 +753,14 @@ def test_verify_quotes_tolerates_curly_quotes_and_whitespace():
     source = "It’s the FDA’s top focus,\n  and auditors look for trends."
     graph = ExtractedGraph(
         entities=[Entity(name="FDA", label="Org")],
-        relations=[Relation(source="FDA", relation="FOCUSES_ON", target="trends",
-                            quote="It's the FDA's top focus, and auditors look for trends.")],
+        relations=[
+            Relation(
+                source="FDA",
+                relation="FOCUSES_ON",
+                target="trends",
+                quote="It's the FDA's top focus, and auditors look for trends.",
+            )
+        ],
     )
     verified, dropped = verify_quotes(graph, source)
     assert len(verified.relations) == 1 and dropped == []
@@ -749,7 +779,7 @@ def test_find_passage_returns_surrounding_context():
     """Given a verified quote, return the surrounding sentence-bounded passage."""
     from llamabot.components.graphstore.extract import find_passage
 
-    filler = ("Logistics and housekeeping continue at length. ") * 40   # ~2,300 chars
+    filler = ("Logistics and housekeeping continue at length. ") * 40  # ~2,300 chars
     closing = (" Questions were deferred to the panel. ") * 40
     source = (
         filler
@@ -761,9 +791,9 @@ def test_find_passage_returns_surrounding_context():
     passage = find_passage(quote, source, radius=150)
     assert passage is not None
     assert quote in passage
-    assert "sixty percent confidence" in passage      # context after the quote
-    assert "Bill Gargano took the stage" in passage   # context before the quote
-    assert passage.count("Logistics") < 5             # bounded: not the whole document
+    assert "sixty percent confidence" in passage  # context after the quote
+    assert "Bill Gargano took the stage" in passage  # context before the quote
+    assert passage.count("Logistics") < 5  # bounded: not the whole document
     assert passage.count("deferred to the panel") < 5
     assert len(passage) < 150 * 2 + len(quote) + 200  # roughly the requested window
 
