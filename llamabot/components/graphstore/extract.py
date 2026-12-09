@@ -32,12 +32,19 @@ def normalize_for_match(text: str) -> str:
     """
     import re
 
-    text = text.lower().replace("\u2019", "'").replace("\u201c", '"').replace("\u201d", '"')
+    text = (
+        text.lower()
+        .replace("\u2019", "'")
+        .replace("\u201c", '"')
+        .replace("\u201d", '"')
+    )
     text = re.sub(r"[^a-z0-9 ]+", " ", text)
     return re.sub(r"\s+", " ", text).strip()
 
 
-def verify_quotes(graph: ExtractedGraph, source_text: str) -> tuple[ExtractedGraph, list[str]]:
+def verify_quotes(
+    graph: ExtractedGraph, source_text: str
+) -> tuple[ExtractedGraph, list[str]]:
     """Drop relations whose quote is not actually present in the source text.
 
     A paraphrase is not evidence. Returns a filtered copy of ``graph`` keeping
@@ -140,7 +147,6 @@ def find_passage(quote: str, source_text: str, radius: int = 600) -> str | None:
     :param radius: Characters of context to include on each side of the match.
     :return: The passage, or None if the quote is not found.
     """
-    import re
 
     def norm_with_map(text: str) -> tuple[str, list[int]]:
         """Normalize text while remembering where each output char came from."""
@@ -148,11 +154,13 @@ def find_passage(quote: str, source_text: str, radius: int = 600) -> str | None:
         text = text.replace("\u2019", "'").replace("\u201c", '"').replace("\u201d", '"')
         for i, ch in enumerate(text):
             if ch.isalnum():
-                out.append(ch.lower()); index.append(i)
+                out.append(ch.lower())
+                index.append(i)
             elif ch.isspace() and (not out or out[-1] != " "):
-                out.append(" "); index.append(i)
+                out.append(" ")
+                index.append(i)
         s = "".join(out).strip()
-        return s, index[len(index) - len(s):] if len(index) > len(s) else index
+        return s, index[len(index) - len(s) :] if len(index) > len(s) else index
 
     src_n, src_idx = norm_with_map(source_text)
     q_n, _ = norm_with_map(quote)
