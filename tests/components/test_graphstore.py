@@ -19,6 +19,9 @@ from llamabot.components.graphstore import (
     extract_graph,
     format_subgraph,
 )
+from llamabot.components.graphstore.ladybug import (
+    stale_native_index_rows,
+)
 from llamabot.components.graphstore.store import (
     cosine_similarity,
     reciprocal_rank_fusion,
@@ -345,6 +348,105 @@ def test_ladybug_append_after_reopen(tmp_path: Path):
     by_vector = reopened.retrieve("editor", n_results=3, hops=0)
     names = {entity.name for entity in by_vector.entities}
     assert "Dana" in names
+    reopened.close()
+
+
+def test_stale_native_index_rows_filters_by_extension_loaded():
+    """Only unloadable HNSW/FTS indexes are stale; loaded or unknown rows stay."""
+    rows = [
+        {
+            "table_name": "Entity",
+            "index_name": "entity_vec",
+            "index_type": "HNSW",
+            "extension_loaded": False,
+        },
+        {
+            "table_name": "Entity",
+            "index_name": "entity_fts",
+            "index_type": "FTS",
+            "extension_loaded": False,
+        },
+        {
+            "table_name": "Entity",
+            "index_name": "live_vec",
+            "index_type": "HNSW",
+            "extension_loaded": True,
+        },
+        {
+            "table_name": "Entity",
+            "index_name": "mystery",
+            "index_type": "BTREE",
+            "extension_loaded": False,
+        },
+    ]
+    stale = stale_native_index_rows(rows)
+    assert {row["index_name"] for row in stale} == {"entity_vec", "entity_fts"}
+    assert stale_native_index_rows([]) == []
+
+
+def test_ladybug_reopen_with_stale_native_indexes(tmp_path: Path):
+    """Reopening a store with legacy native indexes heals or explains clearly.
+
+    Older versions of LadybugGraphStore created HNSW/FTS indexes. Ladybug
+    persists them but cannot restore them after reopen, and any insert
+    into the indexed table then fails at bind time. On Ladybug 0.23.1 the
+    drop also fails (the drop procedures read index config that was never
+    restored), so the constructor raises a clear error pointing at
+    reset(). Where Ladybug can drop the index, the constructor must heal
+    the store and keep writes working.
+    """
+    pytest.importorskip(
+        "ladybug",
+        reason="ladybug is not installed; install with `pip install llamabot[graph]`",
+    )
+    store = LadybugGraphStore(
+        graph_name="stale_idx_kg",
+        storage_path=tmp_path,
+        embedder=token_embedder,
+    )
+    store.append(person_graph())
+    store.load_extensions()
+    store.use_graph()
+    store.execute(
+        "CALL CREATE_VECTOR_INDEX('Entity', 'entity_vec', 'embedding', "
+        "metric := 'cosine')"
+    )
+    store.execute(
+        "CALL CREATE_FTS_INDEX('Entity', 'entity_fts', ['text', 'name', 'label'])"
+    )
+    loaded = {
+        row["index_name"] for row in store.index_rows() if row.get("extension_loaded")
+    }
+    assert {"entity_vec", "entity_fts"} <= loaded
+    store.close()
+
+    try:
+        reopened = LadybugGraphStore(
+            graph_name="stale_idx_kg",
+            storage_path=tmp_path,
+            embedder=token_embedder,
+        )
+    except RuntimeError as exc:
+        # Ladybug 0.23.1 cannot drop a stale index that lives inside a
+        # named graph. The store must surface that at open with recovery
+        # steps instead of failing cryptically on the first append.
+        assert "stale" in str(exc)
+        assert "reset()" in str(exc)
+        return
+
+    assert stale_native_index_rows(reopened.index_rows()) == []
+    reopened.append(
+        ExtractedGraph(
+            entities=[
+                Entity(name="Dana", label="Person", properties={"role": "editor"})
+            ],
+            relations=[],
+        )
+    )
+    by_keyword = reopened.retrieve("Dana", n_results=1, hops=0)
+    assert by_keyword.entities[0].name == "Dana"
+    by_vector = reopened.retrieve("editor", n_results=3, hops=0)
+    assert "Dana" in {entity.name for entity in by_vector.entities}
     reopened.close()
 
 
