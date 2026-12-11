@@ -91,6 +91,9 @@ nav:
       - "LLD": designs/agentbot/LLD.md
       - "EARS": designs/agentbot/reference-graph-EARS.md
       - "Redirect (old location)": design/agentbot_pocketflow_graph.md
+    - "Coding agent loop (llamabot.agent)":
+      - "LLD": designs/agent/LLD.md
+      - "EARS": designs/agent/loop-EARS.md
     - "Unified Chat Memory": design/unified_chat_memory.md
     - "Log Viewer": design/log_viewer.md
     - "Observability": design/observability.md
