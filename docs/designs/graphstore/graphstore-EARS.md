@@ -40,6 +40,8 @@
 
 - [x] **GRAPH-LB-006**: Constructing `LadybugGraphStore` on an existing database whose `Entity.embedding` width differs from the embedder shall raise `ValueError` naming both dimensions.
 
+- [x] **GRAPH-LB-007**: When `embed_many` is supplied, `append` shall batch the listed entities' search texts once per nonempty graph, reuse their vectors for relation endpoints, and reject incorrect vector counts or dimensions before writing.
+
 - [x] **GRAPH-LB-004**: `LadybugGraphStore.query` shall execute parameterized Cypher on the named graph and return rows.
 
 - [x] **GRAPH-LB-005**: Where Ladybug vector or FTS extensions are unavailable, `retrieve` shall still rank stored embeddings in Python and match query tokens against entity text.
@@ -61,7 +63,7 @@
 | GRAPH-MODEL-001–002 | `tests/components/test_graphstore.py` |
 | GRAPH-STORE-001–007 | `tests/components/test_graphstore.py` |
 | GRAPH-NX-001–002 | `tests/components/test_graphstore.py` |
-| GRAPH-LB-001–006 | `tests/components/test_graphstore.py` (Ladybug cases skip if not installed) |
+| GRAPH-LB-001–007 | `tests/components/test_graphstore.py` (Ladybug cases skip if not installed) |
 | GRAPH-EXT-001–002 | `tests/components/test_graphstore.py` |
 | GRAPH-PKG-001 | `pyproject.toml` |
 

@@ -85,6 +85,10 @@ Constructor mirrors `LanceDBDocStore` convenience:
 - Database file is `storage_path / "graphs.lbdb"` (Ladybug rejects a directory path)
 - `embedding_model` defaults to `minishlab/potion-base-8M`
 - `embedder` is an optional `Callable[[str], list[float]]` so tests can inject a fake
+- `embed_many` optionally batches listed entity texts per graph, using the same
+  model and dimensions as `embedder`. The latter still embeds queries and
+  missing relation endpoint stubs. Batch counts and dimensions are validated
+  before writing the graph.
 
 Ladybug is imported inside `__init__`. Missing install raises `ImportError` telling the user to `pip install llamabot[graph]`.
 

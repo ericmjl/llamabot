@@ -283,6 +283,65 @@ def test_ladybug_query_cypher(ladybug_store):
     assert rows[0]["label"] == "Person"
 
 
+def test_ladybug_batch_embeddings_reuse_vectors_for_relation_endpoints(
+    tmp_path: Path, mocker
+):
+    """Batch each graph's entities once and embed missing stubs individually."""
+    pytest.importorskip("ladybug")
+    embedder = mocker.Mock(side_effect=token_embedder)
+    embed_many = mocker.Mock(side_effect=lambda texts: [token_embedder(t) for t in texts])
+    store = LadybugGraphStore(
+        graph_name="batch_kg",
+        storage_path=tmp_path,
+        embedder=embedder,
+        embed_many=embed_many,
+    )
+    alice = Entity(name="Alice", label="Person", properties={"role": "lead"})
+    bob = Entity(name="Bob", label="Person")
+    graph = ExtractedGraph(
+        entities=[alice, bob],
+        relations=[
+            Relation(source="Alice", relation="KNOWS", target="Bob"),
+            Relation(source="Alice", relation="KNOWS", target="Eve"),
+        ],
+    )
+    try:
+        store.extend([graph, ExtractedGraph(), ExtractedGraph(entities=[bob])])
+        assert embed_many.call_args_list == [
+            mocker.call([alice.search_text(), bob.search_text()]),
+            mocker.call([bob.search_text()]),
+        ]
+        assert embedder.call_args_list == [
+            mocker.call("dimension-probe"),
+            mocker.call(Entity(name="Eve", label="Entity").search_text()),
+        ]
+        records = {
+            node_id: (embedding, text)
+            for node_id, embedding, text in store.all_records()
+        }
+        embedding, text = records[alice.node_id()]
+        assert embedding == pytest.approx(token_embedder(alice.search_text()))
+        assert text == alice.search_text()
+        assert len(store.retrieve("Alice", n_results=1, hops=1).relations) == 2
+    finally:
+        store.close()
+
+
+@pytest.mark.parametrize(
+    ("vectors", "message"),
+    [([], "one vector per text"), ([[1.0]], "dimension 32")],
+)
+def test_ladybug_batch_embeddings_validate_before_writing(
+    ladybug_store, vectors, message
+):
+    """A malformed batch cannot partially write a graph."""
+    ladybug_store.embed_many = lambda texts: vectors
+    graph = ExtractedGraph(entities=[Entity(name="Alice", label="Person")])
+    with pytest.raises(ValueError, match=message):
+        ladybug_store.append(graph)
+    assert ladybug_store.all_records() == []
+
+
 def test_ladybug_persists_across_reopen(tmp_path: Path):
     """Closing and reopening the same path keeps appended entities."""
     pytest.importorskip(
