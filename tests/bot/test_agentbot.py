@@ -5,9 +5,9 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from llamabot.bot.agentbot import AgentBot
-from llamabot.components.pocketflow import DecideNode
-from llamabot.components.tools import tool
+from llamabot.bot.agentbot import AgentBot, reset_turn_state
+from llamabot.components.pocketflow import DECIDE_NODE_ACTION, DecideNode
+from llamabot.components.tools import respond_to_user, tool
 from llamabot.prompt_library.agentbot import decision_bot_system_prompt
 from llamabot.recorder import SpanList, enable_span_recording
 
@@ -477,8 +477,26 @@ def test_decide_node_queues_additional_tool_calls():
         mock_toolbot.return_value = [first_call, second_call]
         mock_toolbot_class.return_value = mock_toolbot
 
+        @tool
+        def demo__greet(name: str) -> str:
+            """Greet a person by name.
+
+            :param name: Person to greet.
+            :return: Greeting text.
+            """
+            return f"Hello, {name}!"
+
+        @tool
+        def local_uppercase(text: str) -> str:
+            """Uppercase *text*.
+
+            :param text: Input string.
+            :return: Uppercased string.
+            """
+            return text.upper()
+
         decide_node = DecideNode(
-            tools=[],
+            tools=[demo__greet, local_uppercase],
             system_prompt="Pick tools.",
             model_name="anthropic/claude-sonnet-4-5-20250929",
         )
@@ -516,7 +534,7 @@ def test_decide_node_passes_execution_history_to_toolbot():
         mock_toolbot_class.return_value = mock_toolbot
 
         decide_node = DecideNode(
-            tools=[],
+            tools=[respond_to_user],
             system_prompt="Pick tools.",
             model_name="anthropic/claude-sonnet-4-5-20250929",
         )
@@ -936,7 +954,7 @@ def test_decide_node_always_creates_decision_span():
         mock_toolbot_class.return_value = mock_toolbot
 
         decide_node = DecideNode(
-            tools=[], system_prompt="Pick tools.", model_name="gpt-4.1"
+            tools=[respond_to_user], system_prompt="Pick tools.", model_name="gpt-4.1"
         )
 
         # Create a parent span (simulating AgentBot.__call__)
@@ -986,3 +1004,221 @@ def test_spanlist_waterfall_toggle_in_html():
     assert "waterfall-view" in html
     assert "showView" in html
     assert "wf-bar" in html
+
+
+def test_reset_turn_state_clears_counters_and_queue():
+    """reset_turn_state clears per-turn control keys and leaves memory intact."""
+    shared = {
+        "memory": ["keep me"],
+        "globals_dict": {"x": 1},
+        "iteration_count": 7,
+        "_force_terminate": True,
+        "pending_tool_calls": [{"name": "stale", "arguments": "{}"}],
+    }
+    reset_turn_state(shared)
+    assert shared["iteration_count"] == 0
+    assert shared["_force_terminate"] is False
+    assert shared["pending_tool_calls"] == []
+    assert shared["memory"] == ["keep me"]
+    assert shared["globals_dict"] == {"x": 1}
+
+
+def test_agentbot_resets_iteration_count_and_force_terminate_between_calls():
+    """iteration_count and _force_terminate must not leak across AgentBot calls."""
+    bot = AgentBot(tools=[echo_function])
+    bot.shared["iteration_count"] = 99
+    bot.shared["_force_terminate"] = True
+
+    with patch.object(bot, "flow") as mock_flow:
+
+        def mock_run(shared):
+            shared["result"] = "ok"
+
+        mock_flow.run.side_effect = mock_run
+        bot("query")
+        shared = mock_flow.run.call_args[0][0]
+        assert shared["iteration_count"] == 0
+        assert shared["_force_terminate"] is False
+
+
+def test_agentbot_clears_pending_tool_calls_between_calls():
+    """Queued tool calls from a previous query must not run on the next query."""
+    bot = AgentBot(tools=[echo_function])
+    bot.shared["pending_tool_calls"] = [{"name": "stale_tool", "arguments": "{}"}]
+
+    with patch.object(bot, "flow") as mock_flow:
+
+        def mock_run(shared):
+            shared["result"] = "ok"
+
+        mock_flow.run.side_effect = mock_run
+        bot("new query")
+        shared = mock_flow.run.call_args[0][0]
+        assert shared["pending_tool_calls"] == []
+
+
+def test_funcnode_exec_catches_exceptions_as_error_dict():
+    """A raising tool returns an error dict instead of aborting the run."""
+
+    @tool
+    def boom(msg: str) -> str:
+        """Raise on purpose so the agent can recover.
+
+        :param msg: Error text.
+        :return: Never returns.
+        """
+        raise RuntimeError(msg)
+
+    prep = {"func_call": {"msg": "kaboom"}, "memory": []}
+    result = boom.exec(prep)
+    assert isinstance(result, dict)
+    assert "error" in result
+    assert "RuntimeError" in result["error"]
+    assert "kaboom" in result["error"]
+
+    shared = {"memory": []}
+    action = boom.post(shared, prep, result)
+    assert action == DECIDE_NODE_ACTION
+    assert any("kaboom" in str(item) for item in shared["memory"])
+
+
+def test_funcnode_terminal_tool_error_loops_back():
+    """Terminal tools that error must loop back so the model can recover."""
+
+    @tool(loopback_name=None)
+    def boom_terminal(msg: str) -> str:
+        """Raise on purpose from a terminal tool.
+
+        :param msg: Error text.
+        :return: Never returns.
+        """
+        raise RuntimeError(msg)
+
+    prep = {"func_call": {"msg": "nope"}}
+    result = boom_terminal.exec(prep)
+    shared = {"memory": []}
+    action = boom_terminal.post(shared, prep, result)
+    assert action == DECIDE_NODE_ACTION
+    assert "result" not in shared
+
+
+def test_decide_node_malformed_json_feeds_error_and_retries():
+    """Malformed tool-argument JSON is fed back to the model instead of raising."""
+    with patch("llamabot.bot.toolbot.ToolBot") as mock_toolbot_class:
+        mock_toolbot = MagicMock()
+        tool_call = MagicMock()
+        tool_call.function.name = "echo_function"
+        tool_call.function.arguments = "{not json"
+        mock_toolbot.return_value = [tool_call]
+        mock_toolbot_class.return_value = mock_toolbot
+
+        decide_node = DecideNode(
+            tools=[echo_function],
+            system_prompt="Pick tools.",
+            model_name="gpt-4.1",
+        )
+        prep_res = {"memory": ["echo please"], "globals_dict": {}}
+        selected = decide_node.exec(prep_res)
+        assert selected == DECIDE_NODE_ACTION
+        joined = " ".join(str(item) for item in prep_res["memory"])
+        assert "JSON" in joined or "parse" in joined.lower()
+
+
+def test_decide_node_unknown_tool_lists_available_tools():
+    """An unknown tool name returns an error listing the registered tools."""
+    with patch("llamabot.bot.toolbot.ToolBot") as mock_toolbot_class:
+        mock_toolbot = MagicMock()
+        tool_call = MagicMock()
+        tool_call.function.name = "not_a_real_tool"
+        tool_call.function.arguments = "{}"
+        mock_toolbot.return_value = [tool_call]
+        mock_toolbot_class.return_value = mock_toolbot
+
+        decide_node = DecideNode(
+            tools=[echo_function],
+            system_prompt="Pick tools.",
+            model_name="gpt-4.1",
+        )
+        prep_res = {"memory": ["do a thing"], "globals_dict": {}}
+        selected = decide_node.exec(prep_res)
+        assert selected == DECIDE_NODE_ACTION
+        joined = " ".join(str(item) for item in prep_res["memory"])
+        assert "not_a_real_tool" in joined
+        assert "echo_function" in joined
+        assert "Unknown tool" in joined
+
+
+def test_agentbot_recovers_from_tool_exception():
+    """A tool exception is fed back to the model and the run can finish."""
+
+    @tool
+    def boom(msg: str) -> str:
+        """Raise on the first call so the agent must recover.
+
+        :param msg: Error text.
+        :return: Never returns.
+        """
+        raise ValueError(msg)
+
+    bot = AgentBot(tools=[boom], max_iterations=5)
+    call_count = {"n": 0}
+
+    with patch("llamabot.bot.toolbot.ToolBot") as mock_toolbot_class:
+        mock_toolbot = MagicMock()
+
+        def select(*args, **kwargs):
+            call_count["n"] += 1
+            tool_call = MagicMock()
+            if call_count["n"] == 1:
+                tool_call.function.name = "boom"
+                tool_call.function.arguments = '{"msg": "fail-once"}'
+            else:
+                tool_call.function.name = "respond_to_user"
+                tool_call.function.arguments = '{"response": "recovered"}'
+            return [tool_call]
+
+        mock_toolbot.side_effect = select
+        mock_toolbot_class.return_value = mock_toolbot
+        result = bot("please boom then recover")
+
+    assert result == "recovered"
+    assert any("fail-once" in str(item) for item in bot.shared["memory"])
+
+
+def test_agentbot_recovers_from_unknown_tool_name():
+    """An unknown tool name does not end the run with None."""
+    bot = AgentBot(tools=[echo_function], max_iterations=5)
+    call_count = {"n": 0}
+
+    with patch("llamabot.bot.toolbot.ToolBot") as mock_toolbot_class:
+        mock_toolbot = MagicMock()
+
+        def select(*args, **kwargs):
+            call_count["n"] += 1
+            tool_call = MagicMock()
+            if call_count["n"] == 1:
+                tool_call.function.name = "ghost_tool"
+                tool_call.function.arguments = "{}"
+            else:
+                tool_call.function.name = "respond_to_user"
+                tool_call.function.arguments = '{"response": "picked a real tool"}'
+            return [tool_call]
+
+        mock_toolbot.side_effect = select
+        mock_toolbot_class.return_value = mock_toolbot
+        result = bot("call a missing tool")
+
+    assert result == "picked a real tool"
+    joined = " ".join(str(item) for item in bot.shared["memory"])
+    assert "ghost_tool" in joined
+    assert "echo_function" in joined or "respond_to_user" in joined
+
+
+def test_decision_bot_system_prompt_references_real_tool_names():
+    """The default prompt must name real tools, not write_and_execute_code_wrapper."""
+    content = decision_bot_system_prompt().content
+    assert "write_and_execute_code_wrapper" not in content
+    assert "write_and_execute_code" in content
+    assert "write_and_execute_script" in content
+    assert "respond_to_user" in content
+    assert "return_object_to_user" in content

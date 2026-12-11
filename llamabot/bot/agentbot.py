@@ -11,6 +11,20 @@ from __future__ import annotations
 from typing import Callable, List, Optional
 
 
+def reset_turn_state(shared: dict) -> None:
+    """Reset per-turn control-flow state at the start of a query.
+
+    AgentBot reuses ``shared`` across calls so conversation memory and
+    globals persist. Iteration counters, the forced-termination flag, and
+    leftover queued tool calls must not leak from one query into the next.
+
+    :param shared: The bot's shared-state dictionary.
+    """
+    shared["iteration_count"] = 0
+    shared["_force_terminate"] = False
+    shared["pending_tool_calls"] = []
+
+
 def _validate_tools(tools: List[Callable]) -> None:
     """Validate that all tools are properly decorated with @tool.
 
@@ -122,7 +136,7 @@ class AgentBot:
         mcp_options=None,
         **completion_kwargs,
     ):
-        from llamabot.components.pocketflow import DecideNode
+        from llamabot.components.pocketflow import DECIDE_NODE_ACTION, DecideNode
         from llamabot.components.tools import DEFAULT_TOOLS
         from llamabot.mcp.manager import MCPClientManager
         from pocketflow import Flow
@@ -183,11 +197,13 @@ class AgentBot:
                 tool_name = tool_node.__name__
 
             self.decide_node - tool_name >> tool_node
-            if (
-                hasattr(tool_node, "loopback_name")
-                and tool_node.loopback_name is not None
-            ):
-                tool_node - tool_node.loopback_name >> self.decide_node
+            # Always wire a loopback so a tool error can return to DecideNode
+            # even for terminal tools (which return None on success).
+            loopback = getattr(tool_node, "loopback_name", None) or DECIDE_NODE_ACTION
+            tool_node - loopback >> self.decide_node
+
+        # Self-loop so unknown-tool / bad-JSON errors can retry the decision.
+        self.decide_node - DECIDE_NODE_ACTION >> self.decide_node
 
         # Create the flow
         self.flow = Flow(start=self.decide_node)
@@ -227,6 +243,10 @@ class AgentBot:
         if not hasattr(self, "shared") or self.shared is None:
             self.shared = dict(memory=[], globals_dict={})
 
+        # Per-turn counters and queued calls must not carry over from a
+        # previous query; memory and globals_dict are preserved.
+        reset_turn_state(self.shared)
+
         # Preserve memory and append the new query
         if "memory" not in self.shared:
             self.shared["memory"] = []
@@ -243,10 +263,6 @@ class AgentBot:
         # Ensure globals_dict exists
         if "globals_dict" not in self.shared:
             self.shared["globals_dict"] = {}
-
-        # Initialize iteration tracking for loop detection
-        if "iteration_count" not in self.shared:
-            self.shared["iteration_count"] = 0
 
         # Create span for agent execution
         import uuid
