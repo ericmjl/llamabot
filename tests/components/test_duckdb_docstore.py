@@ -139,6 +139,13 @@ def test_duckdb_extend_avoids_duplicates(duckdb_store) -> None:
     assert len(duckdb_store.existing_records) == 2
 
 
+def test_duckdb_extend_skips_repeats_within_batch(duckdb_store) -> None:
+    """extend stores a document repeated inside one batch only once."""
+    duckdb_store.extend(["Document one", "Document one", "Document two"])
+    assert duckdb_store.existing_records == ["Document one", "Document two"]
+    assert duckdb_store.retrieve("Document", n_results=3).count("Document one") == 1
+
+
 def test_duckdb_retrieve_empty(duckdb_store) -> None:
     """retrieve on an empty store returns an empty list."""
     assert duckdb_store.retrieve("anything", n_results=5) == []
