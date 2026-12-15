@@ -37,6 +37,7 @@ class LadybugGraphStore(AbstractGraphStore):
     :param storage_path: Directory that holds ``graphs.lbdb``.
     :param embedding_model: Sentence-transformers model for the default embedder.
     :param embedder: Optional embedding function. Tests should pass a fake.
+    :param embed_many: Optional batch embedder using the same model as ``embedder``.
     """
 
     def __init__(
@@ -45,6 +46,7 @@ class LadybugGraphStore(AbstractGraphStore):
         storage_path: Path = Path.home() / ".llamabot" / "ladybug",
         embedding_model: str = "minishlab/potion-base-8M",
         embedder: Callable[[str], list[float]] | None = None,
+        embed_many: Callable[[list[str]], list[list[float]]] | None = None,
     ):
         try:
             import ladybug as lb
@@ -65,6 +67,7 @@ class LadybugGraphStore(AbstractGraphStore):
         self.embedder = (
             embedder if embedder is not None else default_embedder(embedding_model)
         )
+        self.embed_many = embed_many
         self.embedding_dim = len(self.embedder("dimension-probe"))
         self.db = lb.Database(str(self.database_path))
         self.conn = lb.Connection(self.db)
@@ -76,7 +79,24 @@ class LadybugGraphStore(AbstractGraphStore):
         :param graph: Entities and relations to add.
         """
         self.use_graph()
-        append_extracted_graph(self, graph)
+        if self.embed_many is None or not graph.entities:
+            append_extracted_graph(self, graph)
+            return
+
+        texts = list(dict.fromkeys(entity.search_text() for entity in graph.entities))
+        vectors = self.embed_many(texts)
+        if len(vectors) != len(texts):
+            raise ValueError("Batch embedder must return one vector per text.")
+        if any(len(vector) != self.embedding_dim for vector in vectors):
+            raise ValueError(
+                f"Batch embedder vectors must have dimension {self.embedding_dim}."
+            )
+        embeddings = dict(zip(texts, vectors, strict=True))
+
+        def upsert_with_embedding(entity: Entity) -> None:
+            self.upsert_entity(entity, embedding=embeddings.get(entity.search_text()))
+
+        append_extracted_graph(self, graph, upsert_with_embedding)
 
     def extend(self, graphs: list[ExtractedGraph]) -> None:
         """Upsert several extracted graphs.
@@ -261,12 +281,17 @@ class LadybugGraphStore(AbstractGraphStore):
                 return bool(row.get("extension_loaded"))
         return False
 
-    def upsert_entity(self, entity: Entity) -> None:
+    def upsert_entity(
+        self, entity: Entity, embedding: list[float] | None = None
+    ) -> None:
         """Insert or replace one entity node.
 
         :param entity: Entity to store.
+        :param embedding: Precomputed embedding, or ``None`` to embed the text.
         """
-        embedding = self.embedder(entity.search_text())
+        text = entity.search_text()
+        if embedding is None:
+            embedding = self.embedder(text)
         self.execute(
             """
             MERGE (e:Entity {id: $id})
@@ -281,7 +306,7 @@ class LadybugGraphStore(AbstractGraphStore):
                 "name": entity.name,
                 "label": entity.label,
                 "properties": dump_properties(entity.properties),
-                "text": entity.search_text(),
+                "text": text,
                 "embedding": embedding,
             },
         )
