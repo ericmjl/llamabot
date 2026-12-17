@@ -1,11 +1,14 @@
 nemotron-3.5-decision
+clef-2
 flint-1.1
 molmo3
+embeddinggemma-biomed
 medgemma2
 ergo
 glm-5.4
 inkling-2-mini
 hy4
+d3.1-nano
 inkling-2-small
 ripple-preview
 autotrust-jev
