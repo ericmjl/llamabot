@@ -1,4 +1,6 @@
 muse-glimmer-1.5
+mistral-5-flash
+mistral-5-nano
 molmoweb2
 nemotron-3.5-decision
 clef-2
@@ -43,8 +45,8 @@ laya
 tev1
 nimble
 nemotron-3.5-super
-mimo-v2.6-flash
 mimo-v2.6-pro
+mimo-v2.6-flash
 deepseek-v4.1-flash
 qwen3.8-flash-next
 glm-5.3-flash
