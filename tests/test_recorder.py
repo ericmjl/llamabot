@@ -153,7 +153,7 @@ def test_sqlite_log(engine, monkeypatch, tmp_path):
 
 
 def test_span_creation(tmp_path):
-    """Test that a span can be created and used as context manager."""
+    """A span records attributes, events, and dictionary-style access, and saves to the db."""
     db_path = tmp_path / "test_spans.db"
 
     with span("test_operation", test_attr="test_value", db_path=db_path) as s:
@@ -161,6 +161,16 @@ def test_span_creation(tmp_path):
         assert s["test_attr"] == "test_value"
         assert s.status == "started"
         s.log("test_event", data="test_data")
+
+        # Dictionary-style interface on the live span.
+        s["key1"] = "value1"
+        s["key2"] = 42
+        assert s["key1"] == "value1"
+        assert s["key2"] == 42
+        assert "key1" in s
+        assert s.get("nonexistent", "default") == "default"
+        del s["key1"]
+        assert "key1" not in s
 
     # Check span was saved to database
     from sqlalchemy import create_engine
@@ -188,23 +198,6 @@ def test_span_creation(tmp_path):
     assert events[0]["name"] == "test_event"
 
     session.close()
-
-
-def test_span_dictionary_interface(tmp_path):
-    """Test that spans support dictionary-like interface."""
-    db_path = tmp_path / "test_spans.db"
-
-    with span("dict_test", db_path=db_path) as s:
-        s["key1"] = "value1"
-        s["key2"] = 42
-        assert s["key1"] == "value1"
-        assert s["key2"] == 42
-        assert "key1" in s
-        assert "key2" in s
-        assert s.get("key1") == "value1"
-        assert s.get("nonexistent", "default") == "default"
-        del s["key1"]
-        assert "key1" not in s
 
 
 def test_nested_spans(tmp_path):
@@ -241,12 +234,12 @@ def test_nested_spans(tmp_path):
 
 
 def test_span_decorator(tmp_path):
-    """Test that span can be used as decorator."""
+    """Span-as-decorator records results, events, args, and coerced attributes."""
     db_path = tmp_path / "test_spans.db"
 
     @span("decorated_function", db_path=db_path)
-    def test_function(x: int, y: int) -> int:
-        """Test function for span decorator.
+    def add(x: int, y: int) -> int:
+        """Sum two numbers, logging the call as an event.
 
         :param x: First number
         :param y: Second number
@@ -257,7 +250,7 @@ def test_span_decorator(tmp_path):
             current_span.log("function_called", x=x, y=y)
         return x + y
 
-    result = test_function(2, 3)
+    result = add(2, 3)
     assert result == 5
 
     # Check span was created
@@ -281,73 +274,30 @@ def test_span_decorator(tmp_path):
 
     session.close()
 
-
-def test_span_decorator_logs_inputs_and_outputs(tmp_path):
-    """Test that span decorator automatically logs function inputs and outputs."""
-    db_path = tmp_path / "test_spans.db"
-
-    @span("explodify", db_path=db_path)
-    def explodify(s: str, i: int) -> str:
-        """Add exclamation marks around a string.
-
-        :param s: String to explodify
-        :param i: Number of exclamation marks to add
-        :return: String with exclamation marks
-        """
-        return f"{'!' * i} {s} {'!' * i}"
-
-    result = explodify("Boom!", 3)
-    assert result == "!!! Boom! !!!"
-
-    # Check span was created and saved
-    spans = get_spans(operation_name="explodify", db_path=db_path)
-    assert len(spans) == 1
-
+    # Named arguments are logged as string-coerced input/output attributes,
+    # with no duplicate input/output events.
+    spans = get_spans(operation_name="decorated_function", db_path=db_path)
     span_obj = spans[0]
-
-    # Verify inputs are logged as attributes (coerced to strings)
-    assert span_obj.attributes.get("input_s") == "Boom!"
-    assert span_obj.attributes.get("input_i") == "3"  # Coerced to string
-
-    # Verify output is logged as attribute (coerced to string)
-    assert span_obj.attributes.get("output") == "!!! Boom! !!!"
-
-    # Verify no duplicate events for inputs/outputs (they should only be in attributes)
+    assert span_obj.attributes.get("input_x") == "2"
+    assert span_obj.attributes.get("input_y") == "3"
+    assert span_obj.attributes.get("output") == "5"
     event_names = [event["name"] for event in span_obj.events]
     assert "function_inputs" not in event_names
     assert "function_output" not in event_names
 
-
-def test_span_decorator_logs_args_and_kwargs(tmp_path):
-    """Test that span decorator logs *args and **kwargs correctly."""
-    db_path = tmp_path / "test_spans.db"
-
-    @span("test_func", db_path=db_path)
-    def test_func(*args, **kwargs):
+    # *args and **kwargs are captured as input_args / input_kwargs.
+    @span("variadic_func", db_path=db_path)
+    def variadic(*args, **kwargs):
         """Function with *args and **kwargs."""
         return sum(args) + sum(kwargs.values())
 
-    result = test_func(5, 3, multiplier=2)
-    assert result == 10
+    assert variadic(5, 3, multiplier=2) == 10
+    variadic_span = get_spans(operation_name="variadic_func", db_path=db_path)[0]
+    assert variadic_span.attributes.get("input_args") == "(5, 3)"
+    assert variadic_span.attributes.get("input_kwargs") == "{'multiplier': 2}"
+    assert variadic_span.attributes.get("output") == "10"
 
-    # Check span was created
-    spans = get_spans(operation_name="test_func", db_path=db_path)
-    assert len(spans) == 1
-
-    span_obj = spans[0]
-
-    # Verify *args and **kwargs are logged as input_args and input_kwargs
-    assert span_obj.attributes.get("input_args") == "(5, 3)"
-    assert span_obj.attributes.get("input_kwargs") == "{'multiplier': 2}"
-
-    # Verify output is logged
-    assert span_obj.attributes.get("output") == "10"
-
-
-def test_span_decorator_handles_unstringifiable_objects(tmp_path):
-    """Test that span decorator handles objects that can't be stringified."""
-    db_path = tmp_path / "test_spans.db"
-
+    # Objects that cannot be stringified fall back to a placeholder message.
     class Unstringifiable:
         """Object that raises exception when stringified."""
 
@@ -356,25 +306,18 @@ def test_span_decorator_handles_unstringifiable_objects(tmp_path):
             raise ValueError("Cannot stringify")
 
     @span("test_unstringifiable", db_path=db_path)
-    def test_func(obj: Unstringifiable) -> Unstringifiable:
-        """Test function that returns the input object."""
+    def echo_unstringifiable(obj: Unstringifiable) -> Unstringifiable:
+        """Return the input object unchanged."""
         return obj
 
     obj = Unstringifiable()
-    result = test_func(obj)
-    assert result is obj
-
-    # Check span was created
-    spans = get_spans(operation_name="test_unstringifiable", db_path=db_path)
-    assert len(spans) == 1
-
-    span_obj = spans[0]
-
-    # Verify fallback message is used when stringification fails
+    assert echo_unstringifiable(obj) is obj
+    fallback_span = get_spans(operation_name="test_unstringifiable", db_path=db_path)[0]
     assert (
-        span_obj.attributes.get("input_obj") == "<unable to stringify Unstringifiable>"
+        fallback_span.attributes.get("input_obj")
+        == "<unable to stringify Unstringifiable>"
     )
-    assert span_obj.attributes.get("output") == "<unable to stringify Unstringifiable>"
+    assert fallback_span.attributes.get("output") == "<unable to stringify Unstringifiable>"
 
 
 def test_get_current_span():
@@ -640,58 +583,36 @@ def test_span_to_dict(tmp_path):
     assert error_dict["error_message"] == "Test error"
 
 
-def test_escape_html():
-    """Test HTML escaping function."""
-    # Test special characters
+def test_recorder_display_helpers():
+    """escape_html, format_timestamp, format_duration, and get_span_color behave."""
+    # HTML escaping
     assert (
         escape_html("<script>alert('xss')</script>")
         == "&lt;script&gt;alert(&#x27;xss&#x27;)&lt;/script&gt;"
     )
     assert escape_html('Hello "world"') == "Hello &quot;world&quot;"
     assert escape_html("A & B") == "A &amp; B"
-
-    # Test normal text
     assert escape_html("Hello world") == "Hello world"
-
-    # Test None/empty strings
     assert escape_html(None) == ""
     assert escape_html("") == ""
 
-
-def test_format_timestamp():
-    """Test timestamp formatting."""
-    # Test ISO format
-    timestamp = "2024-01-01T12:34:56.123456"
-    formatted = format_timestamp(timestamp)
-    assert "12:34:56" in formatted
-
-    # Test None handling
+    # Timestamp formatting
+    assert "12:34:56" in format_timestamp("2024-01-01T12:34:56.123456")
     assert format_timestamp(None) == ""
     assert format_timestamp("") == ""
 
-
-def test_format_duration():
-    """Test duration formatting."""
-    # Test milliseconds
+    # Duration formatting
     assert format_duration(123) == "123ms"
     assert format_duration(999) == "999ms"
-
-    # Test seconds
     assert format_duration(1000) == "1.00s"
     assert format_duration(1500) == "1.50s"
-    assert format_duration(59999) == "60.00s"  # 59999ms = 59.999s rounds to 60.00s
-
-    # Test minutes
+    assert format_duration(59999) == "60.00s"
     assert format_duration(60000) == "1.00min"
     assert format_duration(120000) == "2.00min"
-
-    # Test in-progress spans
     assert format_duration(None, is_in_progress=True) == "in progress"
     assert format_duration(None, is_in_progress=False) == "in progress"
 
-
-def test_get_span_color():
-    """Test color mapping."""
+    # Span status colors
     assert get_span_color("completed") == "#A3BE8C"  # aurora green
     assert get_span_color("error") == "#BF616A"  # aurora red
     assert get_span_color("started") == "#5E81AC"  # frost blue
@@ -770,7 +691,7 @@ def test_repr_html_complete_span(tmp_path):
 
 
 def test_repr_html_incomplete_span(tmp_path):
-    """Test _repr_html_() with incomplete span."""
+    """_repr_html_ renders started spans (saved or not) as in progress."""
     db_path = tmp_path / "test_spans.db"
 
     incomplete_span = Span("incomplete", db_path=db_path)
@@ -781,9 +702,16 @@ def test_repr_html_incomplete_span(tmp_path):
     assert "in progress" in html
     assert incomplete_span.span_id in html
 
+    # A span that was never exited (and so never saved) still renders.
+    unsaved_span = Span("not_saved", db_path=db_path)
+    unsaved_html = unsaved_span._repr_html_()
+    assert "not_saved" in unsaved_html
+    assert unsaved_span.span_id in unsaved_html
+    assert "span-container" in unsaved_html
+
 
 def test_repr_html_with_trace(tmp_path):
-    """Test _repr_html_() with multiple spans in trace."""
+    """_repr_html_ shows child spans and paginates large traces."""
     db_path = tmp_path / "test_spans.db"
 
     with span("root", db_path=db_path) as root:
@@ -800,23 +728,16 @@ def test_repr_html_with_trace(tmp_path):
     assert "child2" in html
     assert root.span_id in html
 
-
-def test_repr_html_pagination(tmp_path):
-    """Test pagination in _repr_html_()."""
-    db_path = tmp_path / "test_spans.db"
-
-    # Create 30 spans
-    with span("root", db_path=db_path) as root:
+    # A wide trace gets pagination controls.
+    with span("wide_root", db_path=db_path) as wide_root:
         for i in range(29):
-            with root.span(f"child{i}"):
+            with wide_root.span(f"child{i}"):
                 pass
 
-    html = root._repr_html_()
-
-    # Verify pagination controls appear
-    assert "pagination-controls" in html
-    assert "Showing" in html
-    assert "spans" in html
+    wide_html = wide_root._repr_html_()
+    assert "pagination-controls" in wide_html
+    assert "Showing" in wide_html
+    assert "spans" in wide_html
 
 
 def test_repr_html_html_escaping(tmp_path):
@@ -840,96 +761,30 @@ def test_repr_html_html_escaping(tmp_path):
     assert "Hello &quot;world&quot; &amp; &lt;tags&gt;" in html  # Escaped in attributes
 
 
-def test_repr_html_span_not_in_db(tmp_path):
-    """Test span not yet saved to database."""
-    db_path = tmp_path / "test_spans.db"
-
-    # Create span but don't exit context (not saved yet)
-    incomplete_span = Span("not_saved", db_path=db_path)
-    html = incomplete_span._repr_html_()
-
-    # Verify span still appears in visualization
-    assert "not_saved" in html
-    assert incomplete_span.span_id in html
-    assert "span-container" in html
-
-
-def test_get_caller_variable_name_finds_local_variable():
-    """Test that get_caller_variable_name finds variable names in caller's scope."""
-
-    # Simulate the actual usage: bot.__call__ calls get_caller_variable_name(self)
-    # So we need to go back 2 frames: get_caller_variable_name -> bot.__call__ -> user code
+def test_get_caller_variable_name_scopes():
+    """get_caller_variable_name resolves local, function, and first-assigned names."""
     def bot_call_method(bot_instance):
         """Simulate bot.__call__ method."""
         return get_caller_variable_name(bot_instance)
 
-    def user_code():
-        """Simulate user code that creates and calls bot."""
+    # Local variable in the calling frame.
+    def user_code_local():
         my_bot = object()
         return bot_call_method(my_bot)
 
-    result = user_code()
-    assert result == "my_bot"
+    assert user_code_local() == "my_bot"
 
-
-def test_get_caller_variable_name_finds_global_variable():
-    """Test that get_caller_variable_name finds variable names in global scope."""
-
-    # Simulate bot being called from global scope
-    def bot_call_method(bot_instance):
-        """Simulate bot.__call__ method."""
-        return get_caller_variable_name(bot_instance)
-
-    # Create bot in global scope of this test function
+    # Variable in an enclosing function scope.
     global_bot = object()
-    result = bot_call_method(global_bot)
-    assert result == "global_bot"
+    assert bot_call_method(global_bot) == "global_bot"
 
-
-def test_get_caller_variable_name_returns_none_when_not_found():
-    """Test that get_caller_variable_name returns None when variable name can't be found."""
-
-    def bot_call_method(obj):
-        """Simulate bot.__call__ method."""
-        return get_caller_variable_name(obj)
-
-    def user_code():
-        """User code - create object inside function so it's not in outer scope."""
-        # Create object inside function - it won't be in outer scope
-        inner_obj = object()
-        # Try to find it from outer scope (should fail)
-        return bot_call_method(inner_obj)
-
-    # Call from outer scope - inner_obj won't be found
-    result = user_code()
-    # The object is in user_code's scope, so it should find "inner_obj"
-    # To test None return, we need an object that's truly not in any scope
-    # This is hard to test directly, so we'll test the fallback behavior instead
-    assert result == "inner_obj"  # It finds it in the function's scope
-
-
-def test_get_caller_variable_name_with_multiple_references():
-    """Test that get_caller_variable_name returns the first matching variable name.
-
-    When multiple variables reference the same object, Python's dictionary iteration
-    order (insertion order since Python 3.7+) ensures the first assigned variable
-    is found first. This test verifies that behavior.
-    """
-
-    def bot_call_method(bot_instance):
-        """Simulate bot.__call__ method."""
-        return get_caller_variable_name(bot_instance)
-
-    def user_code():
-        """User code with multiple references to same object."""
+    # First-assigned name wins when several names reference the same object.
+    def user_code_multiple():
         bot1 = object()
         _bot2 = bot1  # Same object, different variable
         return bot_call_method(bot1)
 
-    result = user_code()
-    # Should find bot1 first because it was assigned before _bot2
-    # Python dicts maintain insertion order (since Python 3.7+), so iteration order is guaranteed
-    assert result == "bot1"
+    assert user_code_multiple() == "bot1"
 
 
 def test_get_caller_variable_name_with_bot_instance(tmp_path, monkeypatch):

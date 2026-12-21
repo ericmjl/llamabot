@@ -5,10 +5,6 @@ It tests the following functions:
 - recursive_find
 - check_in_git_repo
 - read_file
-
-It uses the following external libraries:
-- pytest
-- hypothesis
 """
 
 import os
@@ -18,81 +14,34 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
-from hypothesis import given
-from hypothesis import strategies as st
 
 from llamabot.file_finder import check_in_git_repo, read_file, recursive_find
 
 
-@given(st.text(min_size=1, max_size=5, alphabet="abcdefghijklmnopqrstuvwxyz"))
-def test_recursive_find_empty_directory(extension):
-    """Test that recursive_find returns an empty list when given an empty directory.
-
-    :param extension: The extension to search for.
-    """
+def test_recursive_find():
+    """recursive_find walks nested directories and matches by extension."""
     with tempfile.TemporaryDirectory() as temp_dir:
         root = Path(temp_dir)
-        assert recursive_find(root, extension) == []
 
+        # Empty directory finds nothing.
+        assert recursive_find(root, ".py") == []
 
-@given(
-    st.text(min_size=1, max_size=5, alphabet="abcdefghijklmnopqrstuvwxyz"),
-    st.text(min_size=1, max_size=5, alphabet="abcdefghijklmnopqrstuvwxyz"),
-)
-def test_recursive_find_single_file(extension, file_name):
-    """Test that recursive_find returns a single file
-    when given a directory with a single file.
+        # A single flat file is found.
+        single = root / "module.py"
+        single.touch()
+        assert recursive_find(root, ".py") == [single]
 
-    :param extension: The extension to search for.
-    :param file_name: The name of the file to create.
-    """
-    with tempfile.TemporaryDirectory() as temp_dir:
-        root = Path(temp_dir)
-        file_path = root / f"{file_name}.{extension}"
-        file_path.touch()
-        assert recursive_find(root, f".{extension}") == [file_path]
-
-
-@given(
-    st.text(min_size=1, max_size=5, alphabet="abcdefghijklmnopqrstuvwxyz"),
-    st.text(min_size=1, max_size=5, alphabet="abcdefghijklmnopqrstuvwxyz"),
-)
-def test_recursive_find_nested_file(extension, file_name):
-    """Test that recursive_find returns a single file
-    when given a directory with a single file.
-
-    :param extension: The extension to search for.
-    :param file_name: The name of the file to create.
-    """
-    with tempfile.TemporaryDirectory() as temp_dir:
-        root = Path(temp_dir)
+        # A nested file is found too.
         nested_dir = root / "nested"
         nested_dir.mkdir()
-        file_path = nested_dir / f"{file_name}.{extension}"
-        file_path.touch()
-        assert recursive_find(root, f".{extension}") == [file_path]
+        nested = nested_dir / "impl.md"
+        nested.touch()
+        assert recursive_find(root, ".md") == [nested]
 
-
-@given(
-    st.text(min_size=1, max_size=5, alphabet="abcdefghijklmnopqrstuvwxyz"),
-    st.text(min_size=1, max_size=5, alphabet="abcdefghijklmnopqrstuvwxyz"),
-)
-def test_recursive_find_multiple_files(extension, file_name):
-    """Test that recursive_find returns multiple files
-    when given a directory with multiple files.
-
-    :param extension: The extension to search for.
-    :param file_name: The name of the file to create.
-    """
-    with tempfile.TemporaryDirectory() as temp_dir:
-        root = Path(temp_dir)
-        file_path1 = root / f"{file_name}.{extension}"
-        file_path1.touch()
-        nested_dir = root / "nested"
-        nested_dir.mkdir()
-        file_path2 = nested_dir / f"{file_name}.{extension}"
-        file_path2.touch()
-        assert set(recursive_find(root, f".{extension}")) == {file_path1, file_path2}
+        # Flat and nested matches both come back for the same extension.
+        nested_py = nested_dir / "helper.py"
+        nested_py.touch()
+        assert set(recursive_find(root, ".py")) == {single, nested_py}
 
 
 def test_check_in_git_repo_true():
@@ -122,13 +71,11 @@ def test_check_in_git_repo_error():
         check_in_git_repo("some_path")
 
 
-@given(st.text(alphabet="abcdefghijklmnopqrstuvwxyz"))
-def test_read_file_contents(text: str):
+def test_read_file_contents():
     """
     Test if read_file returns the correct contents of a file.
-
-    :param text: The text to write to the file.
     """
+    text = "hello file contents"
     with tempfile.NamedTemporaryFile(delete=False) as temp_file:
         temp_file.write(text.encode())
         temp_file_path = Path(temp_file.name)

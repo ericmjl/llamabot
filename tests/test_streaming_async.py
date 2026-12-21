@@ -74,18 +74,41 @@ class StreamSchema(BaseModel):
 
 
 @pytest.mark.asyncio
-async def test_toolbot_stream_async_mock_response() -> None:
-    """AsyncToolBot.stream_async yields assembled mock content."""
-    bot = AsyncToolBot(
-        system_prompt="You choose tools.",
-        model_name="gpt-4o-mini",
-        mock_response="[]",
-        stream_target="none",
-    )
+@pytest.mark.parametrize(
+    "make_bot, prompt, expected",
+    [
+        # AsyncToolBot assembles its mock payload.
+        (
+            lambda: AsyncToolBot(
+                system_prompt="You choose tools.",
+                model_name="gpt-4o-mini",
+                mock_response="[]",
+                stream_target="none",
+            ),
+            "hello",
+            "[]",
+        ),
+        # AsyncStructuredBot streams its structured completion attempt.
+        (
+            lambda: AsyncStructuredBot(
+                system_prompt="Return JSON matching the schema.",
+                pydantic_model=StreamSchema,
+                model_name="gpt-4o-mini",
+                mock_response='{"value": "ok"}',
+                stream_target="none",
+            ),
+            "give me data",
+            '{"value": "ok"}',
+        ),
+    ],
+)
+async def test_async_bot_stream_async_mock_response(make_bot, prompt, expected) -> None:
+    """Async bot stream_async yields deltas that assemble to the mock response."""
+    bot = make_bot()
     chunks: list[str] = []
-    async for delta in bot.stream_async("hello"):
+    async for delta in bot.stream_async(prompt):
         chunks.append(delta)
-    assert "".join(chunks) == "[]"
+    assert "".join(chunks) == expected
 
 
 @pytest.mark.asyncio
@@ -108,16 +131,24 @@ async def test_querybot_stream_async_mock_response() -> None:
 
 
 @pytest.mark.asyncio
-async def test_structuredbot_stream_async_mock_response() -> None:
-    """AsyncStructuredBot.stream_async streams one structured completion attempt."""
-    bot = AsyncStructuredBot(
-        system_prompt="Return JSON matching the schema.",
-        pydantic_model=StreamSchema,
+async def test_simplebot_stream_async_and_sse() -> None:
+    """stream_async assembles the mock response; sse_stream wraps the same stream."""
+    from llamabot.sse import sse_stream
+
+    bot = AsyncSimpleBot(
+        system_prompt="Test",
         model_name="gpt-4o-mini",
-        mock_response='{"value": "ok"}',
+        mock_response="ab",
         stream_target="none",
     )
     chunks: list[str] = []
-    async for delta in bot.stream_async("give me data"):
+    async for delta in bot.stream_async("hi"):
         chunks.append(delta)
-    assert "".join(chunks) == '{"value": "ok"}'
+    assert "".join(chunks) == "ab"
+
+    events: list[dict[str, str]] = []
+    async for event in sse_stream(bot, ["x"]):
+        events.append(event)
+    assert events[-1]["event"] == "done"
+    data_parts = [e["data"] for e in events if e["event"] == "message"]
+    assert "".join(data_parts) == "ab"

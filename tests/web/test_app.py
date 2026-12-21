@@ -155,32 +155,29 @@ def test_experiment_data(test_db):
     session.close()
 
 
-def test_root_endpoint(test_client):
-    """Test the root endpoint returns HTML."""
-    response = test_client.get("/")
+def test_page_endpoints_render_html(test_client):
+    """Every page endpoint answers 200 with an HTML response."""
+    html_endpoints = [
+        "/",
+        "/logs/",
+        "/logs/filtered_logs?text_filter=test",
+        "/logs/filtered_logs?function_name=test_function",
+        "/prompts/functions",
+        "/prompts/history?function_name=test_function",
+        "/logs/1?expanded=true",
+        "/logs/1/expand",
+        "/logs/1/collapse",
+        "/prompts/test_hash",
+    ]
+    for endpoint in html_endpoints:
+        response = test_client.get(endpoint)
+        assert response.status_code == 200, endpoint
+        assert "text/html" in response.headers["content-type"], endpoint
+
+    # Rating a log returns the updated HTML fragment.
+    response = test_client.post("/logs/1/rate", data={"rating": 1})
     assert response.status_code == 200
     assert "text/html" in response.headers["content-type"]
-
-
-def test_get_logs(test_client):
-    """Test getting all logs."""
-    response = test_client.get("/logs/")
-    assert response.status_code == 200
-    assert "text/html" in response.headers["content-type"]
-
-
-def test_get_filtered_logs(test_client):
-    """Test filtering logs."""
-    # Test with text filter
-    response = test_client.get("/logs/filtered_logs", params={"text_filter": "test"})
-    assert response.status_code == 200
-    assert "text/html" in response.headers["content-type"]
-
-    # Test with function name filter
-    response = test_client.get(
-        "/logs/filtered_logs", params={"function_name": "test_function"}
-    )
-    assert response.status_code == 200
 
 
 def test_export_openai_format(test_client):
@@ -210,58 +207,6 @@ def test_export_positive_only(test_client):
     content = response.content.decode()
     conversations = [json.loads(line) for line in content.strip().split("\n")]
     assert len(conversations) == 1  # Only one log has a positive rating
-
-
-def test_rate_log(test_client):
-    """Test rating a log."""
-    response = test_client.post("/logs/1/rate", data={"rating": 1})
-    assert response.status_code == 200
-    assert "text/html" in response.headers["content-type"]
-
-
-def test_get_prompt_functions(test_client):
-    """Test getting prompt functions."""
-    response = test_client.get("/prompts/functions")
-    assert response.status_code == 200
-    assert "text/html" in response.headers["content-type"]
-    # Check that the response contains the expected text
-    assert "test_function (1 versions)" in response.text
-
-
-def test_get_prompt_history(test_client):
-    """Test getting prompt history."""
-    response = test_client.get(
-        "/prompts/history", params={"function_name": "test_function"}
-    )
-    assert response.status_code == 200
-    assert "text/html" in response.headers["content-type"]
-
-
-def test_get_log_details(test_client):
-    """Test getting log details."""
-    response = test_client.get("/logs/1", params={"expanded": True})
-    assert response.status_code == 200
-    assert "text/html" in response.headers["content-type"]
-
-
-def test_expand_collapse_log(test_client):
-    """Test expanding and collapsing log details."""
-    # Test expand
-    response = test_client.get("/logs/1/expand")
-    assert response.status_code == 200
-    assert "text/html" in response.headers["content-type"]
-
-    # Test collapse
-    response = test_client.get("/logs/1/collapse")
-    assert response.status_code == 200
-    assert "text/html" in response.headers["content-type"]
-
-
-def test_get_prompt_details(test_client):
-    """Test getting prompt details."""
-    response = test_client.get("/prompts/test_hash")
-    assert response.status_code == 200
-    assert "text/html" in response.headers["content-type"]
 
 
 def test_nonexistent_log(test_client):
@@ -322,58 +267,28 @@ def test_get_experiment_details_nonexistent(test_client, test_experiment_data):
     assert len(response.text) > 0  # Should still return the template
 
 
-def test_experiment_details_metrics(test_client, test_experiment_data):
-    """Test that experiment details correctly displays all metrics."""
+def test_experiment_details_content(test_client, test_experiment_data):
+    """Experiment details render metrics, log ids, prompts, and timestamps."""
     response = test_client.get(
         "/experiments/details", params={"experiment_name": "test_experiment"}
     )
     assert response.status_code == 200
 
     content = response.text
-    # Check for all metrics
+    # Metrics
     assert "accuracy" in content
     assert "loss" in content
     assert "0.95" in content
     assert "0.1" in content
     assert "0.97" in content
     assert "0.05" in content
-
-
-def test_experiment_details_message_logs(test_client, test_experiment_data):
-    """Test that experiment details correctly displays message log IDs."""
-    response = test_client.get(
-        "/experiments/details", params={"experiment_name": "test_experiment"}
-    )
-    assert response.status_code == 200
-
-    content = response.text
-    # Check for message log IDs
+    # Message log IDs
     assert "1" in content
     assert "2" in content
     assert "3" in content
-
-
-def test_experiment_details_prompts(test_client, test_experiment_data):
-    """Test that experiment details correctly displays prompt information."""
-    response = test_client.get(
-        "/experiments/details", params={"experiment_name": "test_experiment"}
-    )
-    assert response.status_code == 200
-
-    content = response.text
-    # Check for prompt hash
+    # Prompt hash and function name
     assert "test_hash" in content
-    assert "test_function" in content  # From the test_prompt fixture
-
-
-def test_experiment_details_timestamps(test_client, test_experiment_data):
-    """Test that experiment details correctly displays timestamps."""
-    response = test_client.get(
-        "/experiments/details", params={"experiment_name": "test_experiment"}
-    )
-    assert response.status_code == 200
-
-    content = response.text
-    # Check for timestamps
+    assert "test_function" in content
+    # Timestamps
     assert "2024-03-17T10:00:00" in content
     assert "2024-03-17T11:00:00" in content

@@ -6,15 +6,10 @@ from llamabot.components.messages import user, assistant
 from llamabot.components.chat_memory.visualization import to_mermaid
 
 
-def test_to_mermaid_empty_graph():
-    """Test converting empty graph to Mermaid."""
-    graph = nx.DiGraph()
-    result = to_mermaid(graph)
-    assert result.strip() == "graph TD"
+def test_to_mermaid_empty_and_single_node():
+    """An empty graph renders the bare header; a single node gets a styled label."""
+    assert to_mermaid(nx.DiGraph()).strip() == "graph TD"
 
-
-def test_to_mermaid_single_node():
-    """Test converting single node to Mermaid."""
     graph = nx.DiGraph()
 
     # Create a proper mock node with message attributes
@@ -152,52 +147,27 @@ def test_to_mermaid_branching_conversation():
     assert "style 6 fill:#cdb4f6" in result
 
 
-def test_to_mermaid_with_summaries():
-    """Test converting graph with summaries to Mermaid."""
-    graph = nx.DiGraph()
+def test_to_mermaid_summaries_flag():
+    """show_summaries=True and False render the same label and style for a summarized node."""
+    for show_summaries in (True, False):
+        graph = nx.DiGraph()
 
-    # Create mock node with summary
-    h1 = user("What is machine learning?")
-    mock_node = Mock()
-    mock_node.message = h1
-    mock_node.parent_id = None
+        h1 = user("What is machine learning?")
+        mock_node = Mock()
+        mock_node.message = h1
+        mock_node.parent_id = None
 
-    # Create mock summary
-    mock_summary = Mock()
-    mock_summary.title = "Discussion about ML basics"
-    mock_node.summary = mock_summary
+        mock_summary = Mock()
+        mock_summary.title = "Discussion about ML basics"
+        mock_node.summary = mock_summary
 
-    graph.add_node(1, node=mock_node)
+        graph.add_node(1, node=mock_node)
 
-    result = to_mermaid(graph, show_summaries=True)
+        result = to_mermaid(graph, show_summaries=show_summaries)
 
-    assert "graph TD" in result
-    assert '1["H1: What is machine learning?"]' in result
-    assert "style 1 fill:#a7c7e7" in result
-
-
-def test_to_mermaid_without_summaries():
-    """Test converting graph without summaries to Mermaid."""
-    graph = nx.DiGraph()
-
-    # Create mock node with summary
-    h1 = user("What is machine learning?")
-    mock_node = Mock()
-    mock_node.message = h1
-    mock_node.parent_id = None
-
-    # Create mock summary
-    mock_summary = Mock()
-    mock_summary.title = "Discussion about ML basics"
-    mock_node.summary = mock_summary
-
-    graph.add_node(1, node=mock_node)
-
-    result = to_mermaid(graph, show_summaries=False)
-
-    assert "graph TD" in result
-    assert '1["H1: What is machine learning?"]' in result
-    assert "style 1 fill:#a7c7e7" in result
+        assert "graph TD" in result
+        assert '1["H1: What is machine learning?"]' in result
+        assert "style 1 fill:#a7c7e7" in result
 
 
 def test_to_mermaid_node_labeling():

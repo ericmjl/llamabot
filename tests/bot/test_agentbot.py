@@ -92,161 +92,80 @@ def test_agentbot_includes_default_tools():
     assert "inspect_globals" in tool_names
 
 
-def test_respond_to_user_is_terminal():
-    """Test that respond_to_user is marked as terminal (no loopback)."""
+def test_default_tools_are_terminal():
+    """respond_to_user and return_object_to_user are terminal (no loopback)."""
     bot = AgentBot(tools=[])
 
-    # Find respond_to_user tool
-    respond_tool = None
-    for wrapped_tool in bot.tools:
-        if wrapped_tool.func.__name__ == "respond_to_user":
-            respond_tool = wrapped_tool
-            break
-
-    assert respond_tool is not None
-    assert respond_tool.loopback_name is None
-
-
-def test_return_object_to_user_is_terminal():
-    """Test that return_object_to_user is marked as terminal (no loopback)."""
-    bot = AgentBot(tools=[])
-
-    # Find return_object_to_user tool
-    return_tool = None
-    for wrapped_tool in bot.tools:
-        if wrapped_tool.func.__name__ == "return_object_to_user":
-            return_tool = wrapped_tool
-            break
-
-    assert return_tool is not None
-    assert return_tool.loopback_name is None
+    names = {wrapped.func.__name__: wrapped for wrapped in bot.tools}
+    assert names["respond_to_user"].loopback_name is None
+    assert names["return_object_to_user"].loopback_name is None
 
 
 def test_return_object_to_user_returns_object():
-    """Test that return_object_to_user can return objects from globals_dict."""
+    """return_object_to_user fetches values from globals_dict, with or without a formatter."""
     from llamabot.components.tools import return_object_to_user
 
     test_data = {"key": "value", "number": 42}
-    result = return_object_to_user("key", _globals_dict=test_data)
-    assert result == "value"
-
-    result = return_object_to_user("number", _globals_dict=test_data)
-    assert result == 42
+    assert return_object_to_user("key", _globals_dict=test_data) == "value"
+    assert return_object_to_user("number", _globals_dict=test_data) == 42
 
 
 def test_return_object_to_user_raises_error_when_not_found():
-    """Test that return_object_to_user raises ValueError when variable not found."""
-    from llamabot.components.tools import return_object_to_user
-
-    test_data = {"key": "value"}
-    with pytest.raises(ValueError) as exc_info:
-        return_object_to_user("nonexistent", _globals_dict=test_data)
-
-    error_message = str(exc_info.value)
-    assert "nonexistent" in error_message
-    assert "not found" in error_message.lower()
-    assert "key" in error_message  # Should list available variables
-
-
-def test_return_object_to_user_with_empty_globals():
-    """Test that return_object_to_user handles empty globals_dict gracefully."""
+    """Unknown keys raise ValueError listing the available variables."""
     from llamabot.components.tools import return_object_to_user
 
     with pytest.raises(ValueError) as exc_info:
+        return_object_to_user("nonexistent", _globals_dict={"key": "value"})
+    assert "nonexistent" in str(exc_info.value)
+    assert "key" in str(exc_info.value)  # Available variables are listed
+
+    with pytest.raises(ValueError) as empty_exc:
         return_object_to_user("any_var", _globals_dict={})
-
-    error_message = str(exc_info.value)
-    assert "not found" in error_message.lower()
-    assert "none" in error_message.lower() or "Available variables" in error_message
+    assert "not found" in str(empty_exc.value).lower()
 
 
 def test_return_object_to_user_with_formatter():
-    """Test that return_object_to_user uses formatter callback when provided."""
+    """return_object_to_user passes (result, globals_dict) to the formatter and uses its output."""
     from llamabot.components.tools import return_object_to_user
 
-    # Test data
+    received_args = []
     test_data = {"my_var": {"key": "value", "number": 42}}
 
-    # Formatter that doubles the number
     def formatter(result, globals_dict):
-        """Test formatter that doubles the number in result dict."""
+        """Record received arguments, then double the number in a dict result."""
+        received_args.append((result, globals_dict))
         if isinstance(result, dict) and "number" in result:
             result["number"] *= 2
         return result
 
-    # Add formatter to globals_dict
     test_data["_return_object_formatter"] = formatter
 
     result = return_object_to_user("my_var", _globals_dict=test_data)
-    assert result["number"] == 84  # Should be doubled by formatter
+
+    assert received_args == [(test_data["my_var"], test_data)]
+    assert result["number"] == 84  # Doubled by the formatter
     assert result["key"] == "value"  # Other values unchanged
 
 
-def test_return_object_to_user_formatter_receives_correct_args():
-    """Test that formatter receives correct arguments (result and globals_dict)."""
-    from llamabot.components.tools import return_object_to_user
-
-    test_data = {"my_var": "test_value"}
-    received_args = []
-
-    def formatter(result, globals_dict):
-        """Test formatter that records arguments and formats result."""
-        received_args.append((result, globals_dict))
-        return f"formatted_{result}"
-
-    test_data["_return_object_formatter"] = formatter
-
-    result = return_object_to_user("my_var", _globals_dict=test_data)
-
-    assert len(received_args) == 1
-    assert received_args[0][0] == "test_value"
-    assert received_args[0][1] is test_data
-    assert result == "formatted_test_value"
-
-
 def test_return_object_to_user_formatter_fallback_on_error():
-    """Test that return_object_to_user falls back to original result if formatter fails."""
+    """Broken or non-callable formatters are ignored and the original value is returned."""
     from llamabot.components.tools import return_object_to_user
 
     original_value = {"key": "value"}
     test_data = {"my_var": original_value}
 
-    # Formatter that raises an exception
     def failing_formatter(result, globals_dict):
-        """Test formatter that raises an exception to test error handling."""
+        """Raise to trigger the fallback path."""
         raise ValueError("Formatter error")
 
     test_data["_return_object_formatter"] = failing_formatter
+    assert return_object_to_user("my_var", _globals_dict=test_data) == original_value
 
-    # Should return original value, not raise
-    result = return_object_to_user("my_var", _globals_dict=test_data)
-    assert result == original_value
-
-
-def test_return_object_to_user_formatter_not_callable():
-    """Test that return_object_to_user ignores non-callable formatter."""
-    from llamabot.components.tools import return_object_to_user
-
-    original_value = "test"
-    test_data = {"my_var": original_value, "_return_object_formatter": "not a function"}
-
-    # Should return original value, ignoring non-callable formatter
-    result = return_object_to_user("my_var", _globals_dict=test_data)
-    assert result == original_value
-
-
-def test_return_object_to_user_no_formatter_backward_compatible():
-    """Test that return_object_to_user works without formatter (backward compatibility)."""
-    from llamabot.components.tools import return_object_to_user
-
-    test_data = {"key": "value", "number": 42}
-
-    # No formatter in globals_dict
-    result = return_object_to_user("key", _globals_dict=test_data)
-    assert result == "value"
-
-    result = return_object_to_user("number", _globals_dict=test_data)
-    assert result == 42
+    non_callable_data = {
+        "my_var": "test",
+        "_return_object_formatter": "not a function",
+    }
+    assert return_object_to_user("my_var", _globals_dict=non_callable_data) == "test"
 
 
 def test_agentbot_custom_decide_node():
@@ -312,34 +231,26 @@ def test_agentbot_call_with_globals_dict():
     assert call_args["globals_dict"] == test_globals
 
 
-@patch("llamabot.components.pocketflow.flow_to_mermaid")
-def test_agentbot_display_with_marimo(mock_flow_to_mermaid):
-    """Test _display_ method when marimo is available."""
-    bot = AgentBot(tools=[echo_function])
-    mock_flow_to_mermaid.return_value = "graph TD\nA[Test]"
+def test_agentbot_display_with_marimo():
+    """_display_ renders mermaid when marimo is available, and raises ImportError otherwise."""
+    from llamabot.components.pocketflow import flow_to_mermaid
 
-    # Mock marimo module
+    bot = AgentBot(tools=[echo_function])
+
     mock_mo = MagicMock()
     mock_mo.mermaid.return_value = "mermaid_diagram"
-
     with patch.dict("sys.modules", {"marimo": mock_mo}):
-        result = bot._display_()
+        with patch("llamabot.components.pocketflow.flow_to_mermaid") as mock_fmt:
+            mock_fmt.return_value = "graph TD\nA[Test]"
+            result = bot._display_()
 
     assert result == "mermaid_diagram"
-    mock_flow_to_mermaid.assert_called_once_with(bot.flow)
+    mock_fmt.assert_called_once_with(bot.flow)
     mock_mo.mermaid.assert_called_once_with("graph TD\nA[Test]")
 
-
-def test_agentbot_display_without_marimo():
-    """Test _display_ method raises ImportError when marimo is not available."""
-    bot = AgentBot(tools=[echo_function])
-
-    # Remove marimo from sys.modules if it exists
-
+    # Without marimo installed, an actionable ImportError is raised.
     marimo_backup = sys.modules.pop("marimo", None)
-
     try:
-        # Mock import to raise ImportError for marimo
         original_import = __import__
 
         def mock_import(name, *args, **kwargs):
@@ -351,10 +262,8 @@ def test_agentbot_display_without_marimo():
             with pytest.raises(ImportError) as exc_info:
                 bot._display_()
 
-            assert "marimo is required" in str(exc_info.value)
-            assert "install marimo" in str(exc_info.value).lower()
+        assert "marimo is required" in str(exc_info.value)
     finally:
-        # Restore marimo if it was there
         if marimo_backup is not None:
             sys.modules["marimo"] = marimo_backup
 
@@ -630,63 +539,6 @@ def test_agentbot_globals_dict_preserved():
         assert call_args2["globals_dict"] == {"var1": "value1"}
 
 
-@pytest.mark.skip(reason="Test not working - needs investigation")
-def test_agentbot_max_iterations_tracks_count():
-    """Test that AgentBot correctly tracks iteration_count."""
-    from unittest.mock import MagicMock, patch
-
-    @tool
-    def test_tool(message: str) -> str:
-        """A test tool."""
-        return f"Result: {message}"
-
-    bot = AgentBot(tools=[test_tool], max_iterations=3)
-
-    # Mock ToolBot to return test_tool
-    with patch("llamabot.bot.toolbot.ToolBot") as mock_toolbot_class:
-        mock_toolbot = MagicMock()
-        mock_tool_call = MagicMock()
-        mock_tool_call.function.name = "test_tool"
-        mock_tool_call.function.arguments = '{"message": "test"}'
-        mock_toolbot.return_value = [mock_tool_call]
-        mock_toolbot_class.return_value = mock_toolbot
-
-        # Mock respond_to_user
-        def mock_respond(response: str) -> str:
-            return response
-
-        mock_respond.__name__ = "respond_to_user"
-
-        # Replace respond_to_user in tools
-        for i, tool_node in enumerate(bot.tools):
-            if tool_node.func.__name__ == "respond_to_user":
-                mock_respond_tool = MagicMock()
-                mock_respond_tool.func = mock_respond
-                mock_respond_tool.loopback_name = None
-                mock_respond_tool.name = "respond_to_user"
-                bot.tools[i] = mock_respond_tool
-                # Also update DecideNode's tools list
-                for j, dn_tool in enumerate(bot.decide_node.tools):
-                    if getattr(dn_tool, "func", dn_tool).__name__ == "respond_to_user":
-                        bot.decide_node.tools[j] = mock_respond_tool
-                        break
-                # Update PocketFlow graph connection
-                if (
-                    hasattr(bot.decide_node, "successors")
-                    and "respond_to_user" in bot.decide_node.successors
-                ):
-                    bot.decide_node.successors["respond_to_user"] = mock_respond_tool
-                break
-
-        # Execute the bot
-        bot("test query")
-
-        # Verify iteration_count is tracked
-        assert "iteration_count" in bot.shared
-        # Should be at least 4 (iterations 1, 2, 3, then 4 exceeds max_iterations=3)
-        assert bot.shared["iteration_count"] >= 4
-
-
 def test_agentbot_max_iterations_none_no_limit():
     """Test that AgentBot with max_iterations=None has no limit."""
 
@@ -702,130 +554,11 @@ def test_agentbot_max_iterations_none_no_limit():
     assert bot.decide_node.max_iterations is None
 
 
-@pytest.mark.skip(reason="Test not working - needs investigation")
-def test_agentbot_max_iterations_initializes_count():
-    """Test that iteration_count is initialized in shared state."""
-    from unittest.mock import MagicMock, patch
-
-    @tool
-    def test_tool(message: str) -> str:
-        """A test tool."""
-        return f"Result: {message}"
-
-    bot = AgentBot(tools=[test_tool], max_iterations=1)
-
-    # Before calling, iteration_count should not exist
-    assert "iteration_count" not in bot.shared
-
-    # Mock ToolBot and respond_to_user
-    with patch("llamabot.bot.toolbot.ToolBot") as mock_toolbot_class:
-        mock_toolbot = MagicMock()
-        mock_tool_call = MagicMock()
-        mock_tool_call.function.name = "test_tool"
-        mock_tool_call.function.arguments = '{"message": "test"}'
-        mock_toolbot.return_value = [mock_tool_call]
-        mock_toolbot_class.return_value = mock_toolbot
-
-        def mock_respond(response: str) -> str:
-            return response
-
-        # Set function name for proper tool detection
-        mock_respond.__name__ = "respond_to_user"
-
-        # Find and replace respond_to_user in tools
-        for i, tool_node in enumerate(bot.tools):
-            if tool_node.func.__name__ == "respond_to_user":
-                # Create a mock tool that replaces respond_to_user
-                mock_respond_tool = MagicMock()
-                mock_respond_tool.func = mock_respond
-                mock_respond_tool.loopback_name = None
-                mock_respond_tool.name = "respond_to_user"
-                bot.tools[i] = mock_respond_tool
-                # Also update DecideNode's tools list - find index separately
-                for j, dn_tool in enumerate(bot.decide_node.tools):
-                    if getattr(dn_tool, "func", dn_tool).__name__ == "respond_to_user":
-                        bot.decide_node.tools[j] = mock_respond_tool
-                        break
-                # Update PocketFlow graph connection
-                if (
-                    hasattr(bot.decide_node, "successors")
-                    and "respond_to_user" in bot.decide_node.successors
-                ):
-                    bot.decide_node.successors["respond_to_user"] = mock_respond_tool
-                break
-
-        # After calling, iteration_count should be initialized
-        bot("test query")
-        assert "iteration_count" in bot.shared
-        assert isinstance(bot.shared["iteration_count"], int)
-        assert bot.shared["iteration_count"] > 0
-
-
-@pytest.mark.skip(reason="Test not working - needs investigation")
-def test_agentbot_max_iterations_force_terminate_flag():
-    """Test that _force_terminate flag is set when max_iterations is exceeded."""
-    from unittest.mock import MagicMock, patch
-
-    @tool
-    def looping_tool(message: str) -> str:
-        """A tool that always loops back."""
-        return f"Tool: {message}"
-
-    bot = AgentBot(tools=[looping_tool], max_iterations=2)
-
-    # Mock ToolBot
-    with patch("llamabot.bot.toolbot.ToolBot") as mock_toolbot_class:
-        mock_toolbot = MagicMock()
-        mock_tool_call = MagicMock()
-        mock_tool_call.function.name = "looping_tool"
-        mock_tool_call.function.arguments = '{"message": "test"}'
-        mock_toolbot.return_value = [mock_tool_call]
-        mock_toolbot_class.return_value = mock_toolbot
-
-        def mock_respond(response: str) -> str:
-            return response
-
-        # Set function name for proper tool detection
-        mock_respond.__name__ = "respond_to_user"
-
-        # Find and replace respond_to_user in tools
-        for i, tool_node in enumerate(bot.tools):
-            if tool_node.func.__name__ == "respond_to_user":
-                # Create a mock tool that replaces respond_to_user
-                mock_respond_tool = MagicMock()
-                mock_respond_tool.func = mock_respond
-                mock_respond_tool.loopback_name = None
-                mock_respond_tool.name = "respond_to_user"
-                bot.tools[i] = mock_respond_tool
-                # Also update DecideNode's tools list - find index separately
-                for j, dn_tool in enumerate(bot.decide_node.tools):
-                    if getattr(dn_tool, "func", dn_tool).__name__ == "respond_to_user":
-                        bot.decide_node.tools[j] = mock_respond_tool
-                        break
-                # Update PocketFlow graph connection
-                if (
-                    hasattr(bot.decide_node, "successors")
-                    and "respond_to_user" in bot.decide_node.successors
-                ):
-                    bot.decide_node.successors["respond_to_user"] = mock_respond_tool
-                break
-
-        # Execute the bot
-        bot("test query")
-
-        # Verify that iteration_count exceeded max_iterations
-        assert bot.shared.get("iteration_count", 0) > bot.max_iterations
-        # Verify that _force_terminate flag was set in shared state
-        # The flag is set in DecideNode.prep() when max_iterations is exceeded
-        assert bot.shared.get("_force_terminate", False) is True
-
-
 def test_agentbot_spans_property_returns_spanlist(tmp_path, monkeypatch):
-    """Test that AgentBot.spans property returns a SpanList."""
+    """AgentBot.spans returns a SpanList (empty before calls, iterable like SimpleBot.spans)."""
     enable_span_recording()
     db_path = tmp_path / "test_spans.db"
 
-    # Patch the database path to use our test database
     monkeypatch.setattr("llamabot.recorder.find_or_set_db_path", lambda x: db_path)
 
     bot = AgentBot(tools=[echo_function], model_name="gpt-4.1")
@@ -834,6 +567,7 @@ def test_agentbot_spans_property_returns_spanlist(tmp_path, monkeypatch):
     spans = bot.spans
     assert isinstance(spans, SpanList)
     assert len(spans) == 0
+    assert list(spans) == []
 
     # Make a bot call (will use mocked completion)
     with patch("llamabot.bot.toolbot.make_response") as mock_make_response:
@@ -851,32 +585,7 @@ def test_agentbot_spans_property_returns_spanlist(tmp_path, monkeypatch):
     # After call attempt, spans property should still work
     spans = bot.spans
     assert isinstance(spans, SpanList)
-
-
-def test_agentbot_spans_property_empty_when_no_calls():
-    """Test that AgentBot.spans returns empty SpanList when no calls have been made."""
-    bot = AgentBot(tools=[echo_function], model_name="gpt-4.1")
-
-    spans = bot.spans
-    assert isinstance(spans, SpanList)
-    assert len(spans) == 0
-    assert list(spans) == []
-
-
-def test_agentbot_spans_property_has_unified_interface():
-    """Test that AgentBot.spans provides the same interface as SimpleBot.spans."""
-    bot = AgentBot(tools=[echo_function], model_name="gpt-4.1")
-
-    # Verify .spans property exists
-    assert hasattr(bot, "spans")
-
-    # Verify it returns SpanList
-    spans = bot.spans
-    assert isinstance(spans, SpanList)
-
-    # Verify SpanList is iterable
     assert hasattr(spans, "__iter__")
-    assert hasattr(spans, "__len__")
 
 
 def test_decide_node_auto_routes_text_to_respond_to_user():

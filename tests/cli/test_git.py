@@ -118,14 +118,6 @@ class TestHooks:
         hooks()
         assert (repo / ".git" / "hooks" / "prepare-commit-msg").exists()
 
-    def test_outside_repository_raises_runtimeerror(self, tmp_path, monkeypatch):
-        """Outside any git repository, a RuntimeError with guidance is raised."""
-        outside = tmp_path / "not-a-repo"
-        outside.mkdir()
-        monkeypatch.chdir(outside)
-        with pytest.raises(RuntimeError, match="inside a git repository"):
-            hooks()
-
 
 class TestCompose:
     """Test the compose command across repository layouts."""
@@ -172,11 +164,19 @@ class TestCompose:
         self.mocked_compose(monkeypatch, "feat: from subdir")
         assert (repo / ".git" / "COMMIT_EDITMSG").read_text() == "feat: from subdir"
 
+
+class TestOutsideRepository:
+    """Each git CLI entry point requires a repository."""
+
     def test_outside_repository_raises_runtimeerror(self, tmp_path, monkeypatch):
-        """Outside any git repository, a RuntimeError with guidance is raised."""
+        """Outside any git repository, resolve_git_paths, hooks, and compose raise RuntimeError."""
         outside = tmp_path / "not-a-repo"
         outside.mkdir()
         monkeypatch.chdir(outside)
+        with pytest.raises(RuntimeError, match="inside a git repository"):
+            resolve_git_paths()
+        with pytest.raises(RuntimeError, match="inside a git repository"):
+            hooks()
         with pytest.raises(RuntimeError, match="inside a git repository"):
             compose()
 

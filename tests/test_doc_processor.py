@@ -4,7 +4,6 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 import pytest
-from pytest_mock import mocker  # noqa: F401
 
 from llamabot.doc_processor import (
     magic_load_doc,
@@ -36,31 +35,13 @@ def unknown_file(tmp_path: Path) -> Path:
     return file_path
 
 
-def test_magic_load_doc_txt(txt_file: Path):
-    """Test magic_load_doc for a text file.
-
-    This test tests that magic_load_doc returns a list of one Document object,
-    and the text of the Document object is the content of the test text file.
-
-    :param txt_file: Pytest fixture, the Path to the test text file.
-    """
-    result = magic_load_doc(txt_file)
-    # assert len(result) == 1
-    assert isinstance(result, str)
-    assert result == "This is a test text file."
-
-
-def test_magic_load_doc_unknown(unknown_file: Path):
-    """Test magic_load_doc for a file with an unknown extension.
-
-    This test tests that magic_load_doc returns a list of one Document object,
-    and the text of the Document object is the content of the test unknown file.
-
-    :param unknown_file: Pytest fixture, the Path to the test unknown file.
-    """
-    result = magic_load_doc(unknown_file)
-    assert isinstance(result, str)
-    assert result == "This is a test file with an unknown extension."
+def test_magic_load_doc(txt_file: Path, unknown_file: Path):
+    """magic_load_doc returns file text for known and unknown extensions alike."""
+    assert magic_load_doc(txt_file) == "This is a test text file."
+    assert (
+        magic_load_doc(unknown_file)
+        == "This is a test file with an unknown extension."
+    )
 
 
 @pytest.mark.parametrize("doc", ["", "   ", "\n\t"])
