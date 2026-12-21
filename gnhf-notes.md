@@ -29,7 +29,8 @@ fewer tests than the 627 baseline, suite still green under
   (`_XPCTypeBool` symbol missing; OS/Xcode mismatch).
 - WORKING FIX (no repo files touched): run installs with the real
   CommandLineTools toolchain instead of the shims:
-  ```
+
+  ```bash
   export PATH="/Library/Developer/CommandLineTools/usr/bin:/opt/homebrew/bin:$PATH"
   export SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.sdk
   export CC=/Library/Developer/CommandLineTools/usr/bin/clang
@@ -37,6 +38,7 @@ fewer tests than the 627 baseline, suite still green under
   export MACOSX_DEPLOYMENT_TARGET=13.3   # SDK libc++ to_chars needs >= 13.3
   pixi install --environment default --frozen
   ```
+
   Ladybug then compiles (slow, several minutes; cached afterwards in uv's
   cache so later syncs are fast). `/Library/Developer/CommandLineTools/usr/bin`
   has real clang 21, make, as, ld — not shims. Homebrew gcc-13 is NOT usable:
@@ -91,6 +93,7 @@ fewer tests than the 627 baseline, suite still green under
 ## Plan (slices; execute in order, run touched files after each)
 
 S1 dead-weight deletion (no behavior lost):
+
 - Delete 3 skipped tests in `tests/bot/test_agentbot.py`.
 - Delete 3 xfail LanceDB tests + all commented-out code in
   `tests/components/test_docstore.py`.
@@ -98,6 +101,7 @@ S1 dead-weight deletion (no behavior lost):
   wrappers, keep 3 plain tests (same assertions).
 
 S2 simplebot + recorder span-test consolidation:
+
 - `tests/bot/test_simplebot.py`: merge 15 span tests -> ~6 keeping the
   strongest assertions of each behavior; merge 9 config-html tests -> 3;
   convert input-independent hypothesis tests to plain tests.
@@ -107,6 +111,7 @@ S2 simplebot + recorder span-test consolidation:
   9 -> 5; display marimo 2 -> 1.
 
 S3 docstore consolidation:
+
 - Remove xfail/commented code (from S1), merge partitioning 12 -> 7.
 - Per-backend suites (duckdb/sqlite_vec/turbovec): merge append/extend
   duplicates-pairs 4 -> 2 per backend; merge quotes/hybrid variants where
@@ -115,6 +120,7 @@ S3 docstore consolidation:
 - `tests/components/test_docstore.py` lancedb: merge append/extend dup pairs.
 
 S4 misc merges:
+
 - `tests/components/test_tools.py`: span variants 4 -> 2.
 - `tests/web/test_app.py`: thin-endpoint sweep merge 9 -> 2, experiments
   details 5 -> 2.
@@ -144,7 +150,7 @@ when running `pixi install`. setup.py forwards that variable into the make
 invocation and cmake command-line `-D` flags beat the shipped cache value.
 Full command used (worked end to end, ~20 min because of the ladybug C++ build):
 
-```
+```bash
 export PATH="/Library/Developer/CommandLineTools/usr/bin:/opt/homebrew/bin:$PATH"
 export SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.sdk
 export CC=/Library/Developer/CommandLineTools/usr/bin/clang
@@ -250,7 +256,8 @@ None of these files were modified by this run. CI is the authoritative gate.
 |---|---|---|---|
 | HEAD (pre-consolidation baseline) | 607 | 591 | `git archive HEAD tests` + collect-only |
 | After iteration 1 | 508 | 492 | collect-only with default addopts |
-| Reduction so far | 16.3% | 16.7% | target 20-40% |
+| After iteration 2 (final) | 468 | 452 | collect-only with default addopts |
+| Reduction, final | 22.9% | 23.5% | target 20-40%: MET |
 
 Per-file before -> after (iteration 1):
 
@@ -282,7 +289,7 @@ Per-file before -> after (iteration 1):
 | tests/prompt_library/test_python_prompt_library.py | 3 | 3 (hypothesis loops removed) |
 | Untouched by design | - | test_import_smoke.py, test_marimo_examples_pep723.py, test_structuredbot.py, test_bot.py, test_sandbox.py, cli/test_docs.py llm_eval test, graphstore, release_rollback, default_models, experiments remainder, mcp, prompt_library blog/coding, cli_utils, conftest markers |
 
-## Remaining plan (next iterations)
+## Remaining plan (superseded by the iteration log above; kept for history)
 
 To reach >= 20% (486 collected) and beyond toward ~450 (26%):
 
@@ -309,3 +316,50 @@ To reach >= 20% (486 collected) and beyond toward ~450 (26%):
   (16.3%). Full suite: 479 passed / 9 pre-existing failures / 2 skipped /
   2 xpassed. No source files touched (`git status` shows only tests/ +
   gnhf-notes.md).
+- 2026-12-21 iteration 2: second consolidation wave over 8 files (all
+  validated per-file, then full suite re-run). 508 -> 468 collected (-40);
+  cumulative 607 -> 468 = 22.9%, inside the 20-40% target band.
+
+  Merges (deleted behavior is asserted by the surviving merged test):
+
+  | File | before | after | merges |
+  |---|---|---|---|
+  | tests/bot/test_toolbot.py | 16 | 7 | error paths -> 1 parametrized; successful+globals execution -> 1; init/without-tools/custom-memory -> 1; call string/lambda/callable -> 1 |
+  | tests/bot/test_imagebot.py | 17 | 11 | init defaults+custom -> 1; default call result+unchanged-prompt -> 1 (drops separate without-style test); ollama route+no-image error -> 1; html url+data-uri -> 1; to_bytes uri+url -> 1; save writes+returns-path -> 1 |
+  | tests/test_recorder.py | 25 | 20 | upgrade_database+add_column -> 1; span_error_handling folded into span_to_dict DB assertions; get_span_tree+build_hierarchy -> 1; repr_html complete-span markers folded into trace test; caller-variable-name scopes+bot-instance -> 1 |
+  | tests/cli/test_git.py | 21 | 15 | resolve/hook/compose plain+subdirectory -> 1 each (worktree variants kept); explicit version + v-prefix -> 1; three-plus-tags + backward-compat + blank-version -> 1 |
+  | tests/components/test_docstore.py | 13 | 9 | append+retrieve-all -> 1; extend single+multi -> 1; list+count -> 1; not-enabled+schema-migration errors -> 1 |
+  | tests/components/test_graphstore.py | 46 | 40 | one-hop+two-hop -> 1 (x2 params); ladybug persist+append-after-reopen -> 1; extract-graph injected+constructed -> 1; no-quote relation folded into quote-persistence test; find_passage positive+absent -> 1 |
+  | tests/components/chat_memory/test_visualization.py | 10 | 5 | linear/branching/edge-direction/labeling/message-content deleted: complex-structure test asserts the superset (labels, edges, styles for 7 nodes) |
+  | tests/components/test_tools.py | 25 | 22 | bare-@tool backward-compat deleted (nodeify test strengthened with callable assert); span parametrize now [span=True, span=False] (bare case lives in nodeify test); complex-types+no-docstring -> 1 |
+
+  Validation: each file re-run green after its merges; `black` (pinned
+  25.1.0) reformatted 4 of the 8 files, `ruff` clean; full suite after
+  formatting: 439 passed / 9 pre-existing failures (identical list:
+  6 turbovec torch bugs + 3 machine-config .llamabotrc) / 2 skipped /
+  2 xpassed / 16 llm_eval deselected. The one xpass
+  (test_tools.py::test_write_and_execute_script_basic, strict xfail on a
+  Docker-dependent test) reproduces on HEAD with Docker running - it is
+  environment-dependent, not caused by consolidation.
+
+  Iteration-2 learnings: (a) `uvx black@25.1.0` + `uvx ruff@0.11.10` match
+  the pinned pre-commit versions and run without the pixi env (black/ruff
+  are not pixi tasks here). (b) `edit` batches are atomic - one bad anchor
+  rolls back the whole batch; prefer one edit per call for splice-heavy
+  deletions. (c) A misplaced anchor once renamed a live test
+  (test_call_forwards_...) into another name; caught immediately by grepping
+  `def test_` afterward - grep the def list after every file rewrite.
+
+## Remaining opportunities (if a further iteration runs)
+
+- tests/components/test_graphstore.py still has 40: candidates are
+  retrieve-fusion networkx+ladybug pair (same assertions, parametrize),
+  stub/label-resolution family (5 parametrized tests x2 backends with
+  distinct behaviors - merge only where assertion sets truly overlap).
+- tests/bot/test_simplebot.py (28) and tests/bot/test_agentbot.py (31):
+  another pass over remaining span/config families.
+- tests/bot/test_querybot.py (4), tests/test_cli.py (1), cli/test_cli_utils.py (4): small; low value to merge.
+- Do NOT touch: marked tests (requires_docker/ollama/llm_eval),
+  test_import_smoke.py, test_marimo_examples_pep723.py, turbovec file
+  (pre-existing torch failures), test_default_models.py (distinct default
+  guards; one machine-config failure already documented).

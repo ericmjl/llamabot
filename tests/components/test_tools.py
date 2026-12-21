@@ -171,8 +171,8 @@ def test_parse_docstring_unstructured_and_empty():
     assert result["parameters"]["properties"] == {}
 
 
-def test_function_to_dict_complex_types():
-    """Test function_to_dict with complex type annotations."""
+def test_function_to_dict_complex_types_and_missing_docstring():
+    """function_to_dict maps complex annotations and tolerates missing docstrings."""
 
     def complex_func(data: List[str], config: Dict[str, Any]) -> str:
         """Process complex data types.
@@ -191,10 +191,6 @@ def test_function_to_dict_complex_types():
     assert result["parameters"]["properties"]["config"]["type"] == "object"
     assert "data" in result["parameters"]["required"]
     assert "config" in result["parameters"]["required"]
-
-
-def test_function_to_dict_no_docstring():
-    """Test function_to_dict with no docstring."""
 
     def no_docstring_func(a: int, b: str) -> bool:
         return True
@@ -346,7 +342,7 @@ def test_tool_decorator():
 
 
 def test_tool_with_nodeify():
-    """Test that @tool always applies AgentBot integration."""
+    """Bare @tool attaches AgentBot integration and stays callable."""
     from llamabot.components.pocketflow import DECIDE_NODE_ACTION
 
     @tool
@@ -359,6 +355,7 @@ def test_tool_with_nodeify():
     assert hasattr(test_func, "loopback_name")
     assert test_func.loopback_name == DECIDE_NODE_ACTION
     assert hasattr(test_func, "json_schema")
+    assert test_func("test") == "test"
 
 
 def test_tool_with_custom_loopback_name():
@@ -376,9 +373,13 @@ def test_tool_with_custom_loopback_name():
     assert hasattr(test_func, "json_schema")
 
 
-@pytest.mark.parametrize("decorator", [tool, tool(span=True)], ids=["bare", "span_true"])
+@pytest.mark.parametrize(
+    "decorator",
+    [tool(span=True), tool(span=False)],
+    ids=["span_true", "span_false"],
+)
 def test_tool_with_span_enabled(decorator):
-    """Bare @tool and @tool(span=True) both keep AgentBot integration."""
+    """@tool(span=...) keeps AgentBot integration whether or not spans are on."""
 
     @decorator
     def test_func(arg: str) -> str:
@@ -391,20 +392,6 @@ def test_tool_with_span_enabled(decorator):
     # Check that json_schema is present
     assert hasattr(test_func, "json_schema")
     # Function should still be callable
-    assert test_func("test") == "test"
-
-
-def test_tool_with_span_false():
-    """@tool(span=False) still wraps the function for AgentBot use."""
-
-    @tool(span=False)
-    def test_func(arg: str) -> str:
-        """Test function."""
-        return arg
-
-    assert hasattr(test_func, "func")
-    assert hasattr(test_func, "loopback_name")
-    assert hasattr(test_func, "json_schema")
     assert test_func("test") == "test"
 
 
@@ -423,22 +410,6 @@ def test_tool_decorator_order():
     assert test_func.loopback_name == "custom"
     # json_schema should be accessible (proxied through FuncNode)
     assert hasattr(test_func, "json_schema")
-
-
-def test_tool_backward_compatibility():
-    """Test that @tool without parentheses still works."""
-
-    @tool
-    def test_func(arg: str) -> str:
-        """Test function."""
-        return arg
-
-    # Should have AgentBot integration applied
-    assert hasattr(test_func, "func")
-    assert hasattr(test_func, "loopback_name")
-    assert hasattr(test_func, "json_schema")
-    # Function should still be callable
-    assert test_func("test") == "test"
 
 
 def test_function_to_dict_with_default_values():

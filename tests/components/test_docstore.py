@@ -91,8 +91,8 @@ def test_identity_reranker_adds_relevance_score():
 
 
 # Partitioning tests
-def test_lancedb_partitioning_append():
-    """Test LanceDBDocStore append with partitioning."""
+def test_lancedb_partitioning_append_and_retrieve_all_partitions():
+    """append routes docs to partitions; retrieve without partitions sees them all."""
     with tempfile.TemporaryDirectory() as temp_dir:
         store = LanceDBDocStore(
             table_name="test_lancedb_partition_append",
@@ -101,7 +101,7 @@ def test_lancedb_partitioning_append():
         )
         store.reset()
 
-        # Add documents to different partitions
+        # Add documents to different partitions (and one to the default)
         store.append("Python tutorial", partition="tutorials")
         store.append("Python reference", partition="reference")
         store.append("Default document")  # Should go to default partition
@@ -113,7 +113,7 @@ def test_lancedb_partitioning_append():
         assert len(tutorial_results) >= 1
         assert "tutorial" in tutorial_results[0].lower()
 
-        # Retrieve from all partitions
+        # Retrieve from all partitions (partitions=None)
         all_results = store.retrieve("Python", n_results=5)
         assert len(all_results) >= 2
 
@@ -121,11 +121,11 @@ def test_lancedb_partitioning_append():
         store.reset()
 
 
-def test_lancedb_partitioning_extend_single_partition():
-    """Test LanceDBDocStore extend with single partition."""
+def test_lancedb_partitioning_extend_single_and_multiple_partitions():
+    """extend writes one batch to one partition, or per-doc partition lists."""
     with tempfile.TemporaryDirectory() as temp_dir:
         store = LanceDBDocStore(
-            table_name="test_lancedb_partition_extend_single",
+            table_name="test_lancedb_partition_extend",
             storage_path=Path(temp_dir),
             enable_partitioning=True,
         )
@@ -137,41 +137,24 @@ def test_lancedb_partitioning_extend_single_partition():
             "Python tutorial part 3",
         ]
         store.extend(documents, partition="tutorials")
-
-        # Retrieve from tutorials partition
         results = store.retrieve("Python", n_results=5, partitions=["tutorials"])
         assert len(results) >= 3
 
-        # Clean up
-        store.reset()
-
-
-def test_lancedb_partitioning_extend_multiple_partitions():
-    """Test LanceDBDocStore extend with multiple partitions."""
-    with tempfile.TemporaryDirectory() as temp_dir:
-        store = LanceDBDocStore(
-            table_name="test_lancedb_partition_extend_multi",
-            storage_path=Path(temp_dir),
-            enable_partitioning=True,
-        )
-        store.reset()
-
-        documents = [
+        # Per-document partitions via the partitions list
+        multi_docs = [
             "Python tutorial",
             "Python reference",
             "Python API docs",
         ]
         partitions = ["tutorials", "reference", "api_docs"]
-        store.extend(documents, partitions=partitions)
+        store.extend(multi_docs, partitions=partitions)
 
-        # Retrieve from specific partition
         tutorial_results = store.retrieve(
             "Python", n_results=5, partitions=["tutorials"]
         )
         assert len(tutorial_results) >= 1
         assert "tutorial" in tutorial_results[0].lower()
 
-        # Retrieve from multiple partitions
         multi_results = store.retrieve(
             "Python", n_results=5, partitions=["tutorials", "reference"]
         )
@@ -201,28 +184,6 @@ def test_lancedb_partitioning_extend_partitions_length_mismatch():
         store.reset()
 
 
-def test_lancedb_partitioning_retrieve_all_partitions():
-    """Test retrieving from all partitions when partitions=None."""
-    with tempfile.TemporaryDirectory() as temp_dir:
-        store = LanceDBDocStore(
-            table_name="test_lancedb_partition_retrieve_all",
-            storage_path=Path(temp_dir),
-            enable_partitioning=True,
-        )
-        store.reset()
-
-        store.append("Tutorial content", partition="tutorials")
-        store.append("Reference content", partition="reference")
-        store.append("API content", partition="api_docs")
-
-        # Retrieve from all partitions (partitions=None)
-        all_results = store.retrieve("content", n_results=10)
-        assert len(all_results) >= 3
-
-        # Clean up
-        store.reset()
-
-
 def test_lancedb_partitioning_default_partition():
     """Test that documents without partition go to default partition."""
     with tempfile.TemporaryDirectory() as temp_dir:
@@ -246,8 +207,8 @@ def test_lancedb_partitioning_default_partition():
         store.reset()
 
 
-def test_lancedb_partitioning_list_partitions():
-    """Test list_partitions helper method."""
+def test_lancedb_partitioning_list_and_count_partitions():
+    """list_partitions and get_partition_count report partition contents."""
     with tempfile.TemporaryDirectory() as temp_dir:
         store = LanceDBDocStore(
             table_name="test_lancedb_partition_list",
@@ -265,22 +226,9 @@ def test_lancedb_partitioning_list_partitions():
         assert "reference" in partitions
         assert "api_docs" in partitions
 
-        # Clean up
-        store.reset()
-
-
-def test_lancedb_partitioning_list_partitions_not_enabled():
-    """Test that list_partitions raises error when partitioning not enabled."""
-    with tempfile.TemporaryDirectory() as temp_dir:
-        store = LanceDBDocStore(
-            table_name="test_lancedb_partition_list_error",
-            storage_path=Path(temp_dir),
-            enable_partitioning=False,
-        )
-        store.reset()
-
-        with pytest.raises(ValueError, match="Partitioning is not enabled"):
-            store.list_partitions()
+        assert store.get_partition_count("tutorials") == 1
+        assert store.get_partition_count("reference") == 1
+        assert store.get_partition_count("api_docs") == 1
 
         # Clean up
         store.reset()
@@ -319,40 +267,31 @@ def test_lancedb_partitioning_reset_partition():
         store.reset()
 
 
-def test_lancedb_partitioning_get_partition_count():
-    """Test get_partition_count helper method."""
+def test_lancedb_partitioning_schema_migration_error():
+    """Partitioning misconfiguration raises clear errors."""
     with tempfile.TemporaryDirectory() as temp_dir:
+        # Opening without partitioning disables the partition helpers
         store = LanceDBDocStore(
-            table_name="test_lancedb_partition_count",
+            table_name="test_lancedb_partition_config_errors",
             storage_path=Path(temp_dir),
-            enable_partitioning=True,
+            enable_partitioning=False,
         )
         store.reset()
 
-        store.append("Tutorial 1", partition="tutorials")
-        store.append("Tutorial 2", partition="tutorials")
-        store.append("Reference 1", partition="reference")
+        with pytest.raises(ValueError, match="Partitioning is not enabled"):
+            store.list_partitions()
 
-        assert store.get_partition_count("tutorials") == 2
-        assert store.get_partition_count("reference") == 1
-
-        # Clean up
         store.reset()
 
-
-def test_lancedb_partitioning_schema_migration_error():
-    """Test that enabling partitioning on existing table raises error."""
-    with tempfile.TemporaryDirectory() as temp_dir:
-        # Create table without partitioning
-        store1 = LanceDBDocStore(
+        # Enabling partitioning on an existing non-partitioned table raises
+        unpartitioned = LanceDBDocStore(
             table_name="test_lancedb_partition_migration",
             storage_path=Path(temp_dir),
             enable_partitioning=False,
         )
-        store1.reset()
-        store1.append("Existing document")
+        unpartitioned.reset()
+        unpartitioned.append("Existing document")
 
-        # Try to open with partitioning enabled
         with pytest.raises(ValueError, match="does not have partition field"):
             LanceDBDocStore(
                 table_name="test_lancedb_partition_migration",
@@ -361,7 +300,7 @@ def test_lancedb_partitioning_schema_migration_error():
             )
 
         # Clean up
-        store1.reset()
+        unpartitioned.reset()
 
 
 def test_lancedb_partitioning_contains():

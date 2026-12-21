@@ -65,39 +65,28 @@ def test_message_log_creation(session):
     assert retrieved_log.message_log == '{"message": "test"}'
 
 
-def test_upgrade_database(engine):
-    """Test that upgrade_database creates the MessageLog table if it doesn't exist."""
-    # Drop the table if it exists
+def test_schema_migration_upgrade_and_add_column(engine):
+    """upgrade_database creates the table and add_column extends it."""
+    # Drop the table if it exists, then recreate via upgrade_database
     MessageLog.__table__.drop(engine, checkfirst=True)
-
-    # Run upgrade_database
     upgrade_database(engine)
 
-    # Check if the table now exists
     inspector = inspect(engine)
     assert inspector.has_table("message_log")
 
-    # Check if all columns exist
     columns = inspector.get_columns("message_log")
     column_names = [c["name"] for c in columns]
     expected_columns = ["id", "object_name", "timestamp", "message_log"]
     for col in expected_columns:
         assert col in column_names
 
-
-def test_add_column(engine):
-    """Test that add_column adds a new column to an existing table."""
+    # add_column extends the existing table
     from sqlalchemy import Column, String
 
-    # Ensure the table exists
-    Base.metadata.create_all(engine)
-
-    # Add a new column
     new_column = Column("new_test_column", String)
     with engine.connect() as connection:
         add_column(connection, MessageLog.__tablename__, new_column)
 
-    # Check if the new column exists
     inspector = inspect(engine)
     columns = inspector.get_columns(MessageLog.__tablename__)
     assert any(col["name"] == "new_test_column" for col in columns)
@@ -317,7 +306,10 @@ def test_span_decorator(tmp_path):
         fallback_span.attributes.get("input_obj")
         == "<unable to stringify Unstringifiable>"
     )
-    assert fallback_span.attributes.get("output") == "<unable to stringify Unstringifiable>"
+    assert (
+        fallback_span.attributes.get("output")
+        == "<unable to stringify Unstringifiable>"
+    )
 
 
 def test_get_current_span():
@@ -437,8 +429,8 @@ def test_span_decorator_creates_child_span(tmp_path):
     assert len(spans) == 2
 
 
-def test_get_span_tree(tmp_path):
-    """Test get_span_tree function."""
+def test_get_span_tree_and_build_hierarchy(tmp_path):
+    """get_span_tree and build_hierarchy both produce the nested tree."""
     db_path = tmp_path / "test_spans.db"
 
     with span("root", db_path=db_path) as root:
@@ -458,31 +450,14 @@ def test_get_span_tree(tmp_path):
     assert len(tree["children"][1]["children"]) == 1
     assert tree["children"][1]["children"][0]["operation_name"] == "grandchild"
 
-
-def test_span_error_handling(tmp_path):
-    """Test that spans capture errors correctly."""
-    db_path = tmp_path / "test_spans.db"
-
-    try:
-        with span("error_test", db_path=db_path):
-            raise ValueError("Test error")
-    except ValueError:
-        pass
-
-    # Check span was saved with error status
-    from sqlalchemy import create_engine
-    from sqlalchemy.orm import sessionmaker
-
-    engine = create_engine(f"sqlite:///{db_path}")
-    upgrade_database(engine)
-    Session = sessionmaker(bind=engine)
-    session = Session()
-
-    span_record = session.query(SpanRecord).first()
-    assert span_record.status == "error"
-    assert "Test error" in span_record.error_message
-
-    session.close()
+    # build_hierarchy builds the same tree from raw span dicts
+    spans_dicts = [
+        span_to_dict(s) for s in get_spans(trace_id=trace_id, db_path=db_path)
+    ]
+    built = build_hierarchy(spans_dicts)
+    assert built["operation_name"] == "root"
+    assert len(built["children"]) == 2
+    assert {c["operation_name"] for c in built["children"]} == {"child1", "child2"}
 
 
 def test_enable_span_recording():
@@ -571,7 +546,7 @@ def test_span_to_dict(tmp_path):
     assert incomplete_dict["end_time"] is None
     assert incomplete_dict["duration_ms"] is None
 
-    # Test with error span
+    # Test with error span: both the dict view and the persisted DB record
     try:
         with span("error_operation", db_path=db_path) as error_s:
             raise ValueError("Test error")
@@ -581,6 +556,20 @@ def test_span_to_dict(tmp_path):
     error_dict = span_to_dict(error_s)
     assert error_dict["status"] == "error"
     assert error_dict["error_message"] == "Test error"
+
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    engine = create_engine(f"sqlite:///{db_path}")
+    upgrade_database(engine)
+    session = sessionmaker(bind=engine)()
+    span_record = (
+        session.query(SpanRecord).filter_by(operation_name="error_operation").first()
+    )
+    assert span_record.status == "error"
+    assert "Test error" in span_record.error_message
+    session.close()
+    engine.dispose()
 
 
 def test_recorder_display_helpers():
@@ -650,46 +639,6 @@ def test_calculate_nesting_level(tmp_path):
     assert grandchild_level == 2
 
 
-def test_build_hierarchy(tmp_path):
-    """Test hierarchy building."""
-    db_path = tmp_path / "test_spans.db"
-
-    with span("root", db_path=db_path) as root:
-        with root.span("child1"):
-            pass
-        with root.span("child2"):
-            pass
-
-    spans = get_spans(trace_id=root.trace_id, db_path=db_path)
-    # Convert Span objects to dictionaries for build_hierarchy
-    spans_dicts = [span_to_dict(s) for s in spans]
-    tree = build_hierarchy(spans_dicts)
-
-    assert tree["operation_name"] == "root"
-    assert len(tree["children"]) == 2
-    assert tree["children"][0]["operation_name"] in ["child1", "child2"]
-    assert tree["children"][1]["operation_name"] in ["child1", "child2"]
-
-
-def test_repr_html_complete_span(tmp_path):
-    """Test _repr_html_() with complete span."""
-    db_path = tmp_path / "test_spans.db"
-
-    with span("test_operation", category="test", db_path=db_path) as s:
-        s["result"] = "success"
-
-    html = s._repr_html_()
-
-    # Verify HTML contains span data
-    assert "test_operation" in html
-    assert "test" in html
-    assert "success" in html
-    assert "span-container" in html
-    assert "span-timeline" in html
-    assert "span-details" in html
-    assert s.span_id in html
-
-
 def test_repr_html_incomplete_span(tmp_path):
     """_repr_html_ renders started spans (saved or not) as in progress."""
     db_path = tmp_path / "test_spans.db"
@@ -711,10 +660,11 @@ def test_repr_html_incomplete_span(tmp_path):
 
 
 def test_repr_html_with_trace(tmp_path):
-    """_repr_html_ shows child spans and paginates large traces."""
+    """_repr_html_ renders a completed trace with children and paginates wide ones."""
     db_path = tmp_path / "test_spans.db"
 
     with span("root", db_path=db_path) as root:
+        root["result"] = "success"
         with root.span("child1"):
             pass
         with root.span("child2"):
@@ -722,10 +672,14 @@ def test_repr_html_with_trace(tmp_path):
 
     html = root._repr_html_()
 
-    # Verify all spans appear
+    # The completed span's data and structure markers all appear
     assert "root" in html
     assert "child1" in html
     assert "child2" in html
+    assert "success" in html
+    assert "span-container" in html
+    assert "span-timeline" in html
+    assert "span-details" in html
     assert root.span_id in html
 
     # A wide trace gets pagination controls.
@@ -761,8 +715,12 @@ def test_repr_html_html_escaping(tmp_path):
     assert "Hello &quot;world&quot; &amp; &lt;tags&gt;" in html  # Escaped in attributes
 
 
-def test_get_caller_variable_name_scopes():
-    """get_caller_variable_name resolves local, function, and first-assigned names."""
+def test_get_caller_variable_name_scopes(tmp_path, monkeypatch):
+    """get_caller_variable_name resolves local, enclosing, and bot-instance names."""
+    monkeypatch.setattr(
+        "llamabot.recorder.find_or_set_db_path", lambda _: tmp_path / "test.db"
+    )
+
     def bot_call_method(bot_instance):
         """Simulate bot.__call__ method."""
         return get_caller_variable_name(bot_instance)
@@ -786,23 +744,12 @@ def test_get_caller_variable_name_scopes():
 
     assert user_code_multiple() == "bot1"
 
-
-def test_get_caller_variable_name_with_bot_instance(tmp_path, monkeypatch):
-    """Test that get_caller_variable_name works with bot instances."""
+    # A real bot instance resolves through the same path.
     from llamabot.bot.simplebot import SimpleBot
-
-    monkeypatch.setattr(
-        "llamabot.recorder.find_or_set_db_path", lambda _: tmp_path / "test.db"
-    )
-
-    def bot_call_method(bot_instance):
-        """Simulate bot.__call__ method that calls get_caller_variable_name."""
-        return get_caller_variable_name(bot_instance)
 
     def user_code():
         """Simulate user code that creates and calls bot."""
         my_bot = SimpleBot("test prompt")
         return bot_call_method(my_bot)
 
-    result = user_code()
-    assert result == "my_bot"
+    assert user_code() == "my_bot"

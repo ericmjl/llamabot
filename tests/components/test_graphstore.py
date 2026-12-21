@@ -200,8 +200,8 @@ def test_extend_appends_each_graph(graph_store):
 
 
 # @spec GRAPH-STORE-004
-def test_retrieve_expands_one_hop(graph_store):
-    """One hop from Alice includes Bob and Acme but not Carol."""
+def test_retrieve_expands_one_and_two_hops(graph_store):
+    """One hop from Alice includes Bob and Acme; two hops add Carol."""
     graph_store.append(person_graph())
     result = graph_store.retrieve("Alice", n_results=1, hops=1)
     names = {entity.name for entity in result.entities}
@@ -211,14 +211,8 @@ def test_retrieve_expands_one_hop(graph_store):
     assert "KNOWS" in rel_types
     assert "WORKS_AT" in rel_types
 
-
-# @spec GRAPH-STORE-004
-def test_retrieve_expands_two_hops(graph_store):
-    """Two hops from Alice include Carol."""
-    graph_store.append(person_graph())
-    result = graph_store.retrieve("Alice", n_results=1, hops=2)
-    names = {entity.name for entity in result.entities}
-    assert "Carol" in names
+    two_hop = graph_store.retrieve("Alice", n_results=1, hops=2)
+    assert "Carol" in {entity.name for entity in two_hop.entities}
 
 
 # @spec GRAPH-STORE-005
@@ -283,8 +277,8 @@ def test_ladybug_query_cypher(ladybug_store):
     assert rows[0]["label"] == "Person"
 
 
-def test_ladybug_persists_across_reopen(tmp_path: Path):
-    """Closing and reopening the same path keeps appended entities."""
+def test_ladybug_persists_and_appends_across_reopen(tmp_path: Path):
+    """Closing and reopening keeps entities, and new appends stay retrievable."""
     pytest.importorskip(
         "ladybug",
         reason="ladybug is not installed; install with `pip install llamabot[graph]`",
@@ -306,28 +300,7 @@ def test_ladybug_persists_across_reopen(tmp_path: Path):
     names = {entity.name for entity in result.entities}
     assert "Alice" in names
     assert "Bob" in names
-    reopened.close()
 
-
-def test_ladybug_append_after_reopen(tmp_path: Path):
-    """A new entity appended after close/reopen is retrievable by keyword and vector."""
-    pytest.importorskip(
-        "ladybug",
-        reason="ladybug is not installed; install with `pip install llamabot[graph]`",
-    )
-    store = LadybugGraphStore(
-        graph_name="reopen_write_kg",
-        storage_path=tmp_path,
-        embedder=token_embedder,
-    )
-    store.append(person_graph())
-    store.close()
-
-    reopened = LadybugGraphStore(
-        graph_name="reopen_write_kg",
-        storage_path=tmp_path,
-        embedder=token_embedder,
-    )
     reopened.append(
         ExtractedGraph(
             entities=[
@@ -343,8 +316,7 @@ def test_ladybug_append_after_reopen(tmp_path: Path):
     by_keyword = reopened.retrieve("Dana", n_results=1, hops=0)
     assert by_keyword.entities[0].name == "Dana"
     by_vector = reopened.retrieve("editor", n_results=3, hops=0)
-    names = {entity.name for entity in by_vector.entities}
-    assert "Dana" in names
+    assert "Dana" in {entity.name for entity in by_vector.entities}
     reopened.close()
 
 
@@ -414,13 +386,14 @@ def test_graphstore_module_import_does_not_import_ladybug():
     assert result.stdout.strip().splitlines()[-1] == "0", result.stderr
 
 
-def test_extract_graph_uses_injected_bot():
-    """extract_graph returns the injected bot's ExtractedGraph."""
+def test_extract_graph_bot_injection_and_construction(mocker):
+    """extract_graph uses an injected bot, or builds KnowledgeGraphBot without one."""
     expected = ExtractedGraph(
         entities=[Entity(name="Ada", label="Person")],
         relations=[],
     )
 
+    # Injected bot path
     def fake_bot(text: str) -> ExtractedGraph:
         assert "Ada" in text
         return expected
@@ -428,21 +401,15 @@ def test_extract_graph_uses_injected_bot():
     result = extract_graph("Ada invented programming notes.", bot=fake_bot)
     assert result == expected
 
-
-def test_extract_graph_constructs_knowledge_graph_bot(mocker):
-    """extract_graph builds KnowledgeGraphBot when no bot is injected."""
-    expected = ExtractedGraph(
-        entities=[Entity(name="Ada", label="Person")],
-        relations=[],
-    )
-    fake_bot = mocker.MagicMock(return_value=expected)
+    # Default construction path
+    fake_constructed = mocker.MagicMock(return_value=expected)
     mocker.patch(
         "llamabot.components.graphstore.extract.KnowledgeGraphBot",
-        return_value=fake_bot,
+        return_value=fake_constructed,
     )
     result = extract_graph("Ada Lovelace", model_name="gpt-4o-mini")
     assert result == expected
-    fake_bot.assert_called_once_with("Ada Lovelace")
+    fake_constructed.assert_called_once_with("Ada Lovelace")
 
 
 def test_knowledge_graph_bot_uses_structuredbot(mocker):
@@ -681,9 +648,14 @@ def test_cosine_similarity_rejects_dimension_mismatch():
 
 
 def test_relation_quote_rides_into_store_properties():
-    """A relation's quote is persisted alongside its properties."""
+    """A relation's quote persists in edge properties; no-quote relations still work."""
     from llamabot.components.graphstore.models import Entity, ExtractedGraph, Relation
     from llamabot.components.graphstore.networkx_store import NetworkXGraphStore
+
+    # Backward compatibility: relations without quotes construct and persist
+    plain_relation = Relation(source="A", relation="KNOWS", target="B")
+    assert plain_relation.quote is None
+    assert plain_relation.store_properties() == {}
 
     class Dummy:
         def __call__(self, text: str, **_ignored) -> list[float]:
@@ -766,15 +738,6 @@ def test_verify_quotes_tolerates_curly_quotes_and_whitespace():
     assert len(verified.relations) == 1 and dropped == []
 
 
-def test_relation_without_quote_still_works():
-    """Backward compatibility: relations without quotes construct and persist."""
-    from llamabot.components.graphstore.models import Relation
-
-    r = Relation(source="A", relation="KNOWS", target="B")
-    assert r.quote is None
-    assert r.store_properties() == {}
-
-
 def test_find_passage_returns_surrounding_context():
     """Given a verified quote, return the surrounding sentence-bounded passage."""
     from llamabot.components.graphstore.extract import find_passage
@@ -797,8 +760,5 @@ def test_find_passage_returns_surrounding_context():
     assert passage.count("deferred to the panel") < 5
     assert len(passage) < 150 * 2 + len(quote) + 200  # roughly the requested window
 
-
-def test_find_passage_returns_none_when_quote_absent():
-    from llamabot.components.graphstore.extract import find_passage
-
+    # A quote that is absent from the source yields None.
     assert find_passage("not in the text", "some other text") is None
