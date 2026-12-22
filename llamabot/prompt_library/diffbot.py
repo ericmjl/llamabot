@@ -2,8 +2,6 @@
 
 from urllib.parse import urlparse
 
-import requests
-
 from llamabot.bot.simplebot import SimpleBot
 from llamabot.prompt_manager import prompt
 
@@ -49,6 +47,8 @@ def get_github_diff(pr_url: str):
     """
     if not pr_url.endswith(".diff"):
         pr_url = pr_url + ".diff"
+
+    import requests
 
     r = requests.get(pr_url)
     # Check if the request returns a 200 status

@@ -1,7 +1,5 @@
 """LlamaBot configuration."""
 
-from openai import OpenAI
-
 import typer
 
 from .utils import configure_environment_variable
@@ -34,7 +32,13 @@ def default_model(model_name=None):
 
     load_dotenv(llamabotrc_path)
 
-    client = OpenAI()
+    try:
+        import openai
+    except ImportError:
+        raise ImportError(
+            "openai is not installed. Please install it with `pip install openai`."
+        )
+    client = openai.OpenAI()
 
     model_list = client.models.list()
     available_models = [x.id for x in model_list if "gpt" in x.id]

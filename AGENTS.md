@@ -22,6 +22,8 @@ This ensures that the most important and frequently needed guidance is easily ac
 
 ## User Corrections Log
 
+- 2026-12-21: **Import times must be kept minimal.** `import llamabot` and the import of any single public symbol must stay fast and must never pull optional-extra dependencies (lancedb, fastapi, networkx, pocketflow, docker, fastmcp, pillow, etc.). Enforce with lazy imports (`lazy_loader`, `TYPE_CHECKING`, function-level imports); `tests/test_import_smoke.py` is the enforcement mechanism.
+
 - 2026-08-18: **Commit messages must state the intent (the "why"), not just the "what".** Every commit message written from now on should explain why the change is being made (the problem, constraint, or goal it serves), in addition to describing what changed.
 - 2026-03-24: Keep `uv`-based CI testing in `.github/workflows/pr-tests.yaml`, but do not keep `uv.lock` in the repository.
 - 2026-03-28: Do not add pytest coverage for standalone demos (e.g. FastAPI + HTMX examples under `docs/examples/`). Tests target library and CLI behavior; demos are exercised manually or via documentation.

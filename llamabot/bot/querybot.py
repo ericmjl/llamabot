@@ -62,7 +62,7 @@ class QueryBot(SimpleBot):
     :param collection_name: The name of the collection to store documents in.
     :param initial_message: Optional initial message to start the conversation.
     :param document_paths: Optional path or list of paths to documents to add to the store.
-    :param docstore_type: The type of document store to use ("lancedb" or "chromadb").
+    :param docstore_type: The type of document store to use ("lancedb").
     :param docstore_path: Optional custom path for document store storage.
     :param docstore_kwargs: Additional keyword arguments to pass to the document store.
     :param mock_response: Optional mock response for testing purposes.

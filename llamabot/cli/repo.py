@@ -2,10 +2,8 @@
 
 from typing import List, Optional
 import typer
-import git
 import tempfile
 from pathlib import Path
-from llamabot import QueryBot
 from .utils import exit_if_asked, uniform_prompt
 from slugify import slugify
 from loguru import logger
@@ -39,6 +37,8 @@ def chat(
 
     # Clone the repository into the temporary directory
     logger.info("Cloning repository...")
+    import git
+
     repo = git.Repo.clone_from(repo_url, temp_dir.name)
 
     # checkout the specified branch or tag (i.e. "checkout")
@@ -57,6 +57,10 @@ def chat(
     stream_target = "stdout"
     if panel:
         stream_target = "panel"
+
+    # @spec IMP-CLI-002: QueryBot pulls RAG-adjacent modules, so it loads
+    # only when the repo command actually runs.
+    from llamabot import QueryBot
 
     bot = QueryBot(
         system_prompt="You are a knowledgeable git repository author. Your answers come from the repository. If the answer is not in the repository, say 'I don't know'.",

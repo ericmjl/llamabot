@@ -22,6 +22,24 @@ from uuid import uuid4
 from loguru import logger
 
 
+class MinimalParsedDocstring:
+    """Stand-in for docstring_parser output when the package is not installed.
+
+    ``docstring_parser`` belongs to the ``tools`` extra, but the ``@tool``
+    decorator runs at module import time for the built-in tools. This fallback
+    keeps tool decoration working on a core-only install: descriptions come
+    from the first docstring paragraph and parameter descriptions are left
+    empty until the extra is installed.
+
+    :param short_description: First paragraph of the docstring.
+    """
+
+    def __init__(self, short_description: str = ""):
+        self.short_description = short_description
+        self.long_description = ""
+        self.params = []
+
+
 def json_schema_type(type_name: str) -> str:
     """Convert Python type names to JSON schema types.
 
@@ -101,9 +119,14 @@ def function_to_dict(input_function: Callable) -> Dict[str, Any]:
     name = input_function.__name__
     docstring = inspect.getdoc(input_function) or ""
 
-    from docstring_parser import parse
+    try:
+        from docstring_parser import parse
 
-    parsed = parse(docstring)
+        parsed = parse(docstring)
+    except ImportError:
+        parsed = MinimalParsedDocstring(
+            short_description=docstring.split("\n\n")[0] if docstring else ""
+        )
 
     # Combine short and long descriptions
     description_parts = []
@@ -274,12 +297,16 @@ def tool(
                 **span_attributes,
             )(wrapper)
 
-        # Always apply AgentBot integration
-        from llamabot.components.pocketflow import nodeify as nodeify_decorator
+        # Apply AgentBot (PocketFlow) integration when pocketflow is available.
+        # On a core-only install the tools stay plain callables: ToolBot only
+        # needs ``json_schema``, which the plain wrapper carries, and AgentBot
+        # requires the ``agent`` extra regardless, so it always gets FuncNodes.
+        try:
+            from llamabot.components.pocketflow import nodeify as nodeify_decorator
+        except ImportError:  # @spec IMP-BND-002
+            return wrapper
 
-        wrapper = nodeify_decorator(loopback_name=loopback_name)(wrapper)
-
-        return wrapper
+        return nodeify_decorator(loopback_name=loopback_name)(wrapper)
 
     # Support both @tool and @tool(...) usage patterns
     if func is not None:
