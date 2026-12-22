@@ -137,7 +137,12 @@ def test_chat_memory_retrieve_linear():
     memory = ChatMemory()
     assert memory.retrieve("test query") == []
 
-    messages = [user("Hello"), assistant("Hi there!"), user("How are you?"), assistant("I'm doing well!")]
+    messages = [
+        user("Hello"),
+        assistant("Hi there!"),
+        user("How are you?"),
+        assistant("I'm doing well!"),
+    ]
     for message in messages:
         memory.append(message)
 

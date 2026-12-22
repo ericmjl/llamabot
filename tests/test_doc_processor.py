@@ -39,8 +39,7 @@ def test_magic_load_doc(txt_file: Path, unknown_file: Path):
     """magic_load_doc returns file text for known and unknown extensions alike."""
     assert magic_load_doc(txt_file) == "This is a test text file."
     assert (
-        magic_load_doc(unknown_file)
-        == "This is a test file with an unknown extension."
+        magic_load_doc(unknown_file) == "This is a test file with an unknown extension."
     )
 
 

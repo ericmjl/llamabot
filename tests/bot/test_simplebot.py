@@ -10,7 +10,6 @@ It includes tests for the following:
 - extract_content function
 """
 
-import hashlib
 from typing import Any, Dict, List, Optional
 from unittest.mock import MagicMock, call, patch
 
@@ -31,6 +30,7 @@ from llamabot.components.messages import (
     SystemMessage,
 )
 from llamabot.recorder import SpanList, enable_span_recording, get_spans, span
+
 
 # Helper functions for testing
 def create_mock_model_response(
@@ -272,7 +272,9 @@ def test_make_response_json_mode_requires_valid_pydantic_model(mock_completion):
         make_response(bot, messages)
 
     bot.pydantic_model = str  # Not a BaseModel
-    with pytest.raises(ValueError, match="pydantic_model must be a Pydantic BaseModel class"):
+    with pytest.raises(
+        ValueError, match="pydantic_model must be a Pydantic BaseModel class"
+    ):
         make_response(bot, messages)
 
 
@@ -497,7 +499,10 @@ def test_extract_tool_calls_from_json_content_with_parameters_key():
 def test_extract_content():
     """extract_content returns the message content, or the empty string when absent."""
     assert extract_content(create_mock_model_response(content=None)) == ""
-    assert extract_content(create_mock_model_response(content="Hello world")) == "Hello world"
+    assert (
+        extract_content(create_mock_model_response(content="Hello world"))
+        == "Hello world"
+    )
 
 
 # Tests for bot span tracking
@@ -739,7 +744,9 @@ def test_generate_config_html_flag_and_memory_sections():
     assert "0.9" in html
 
     mock_memory = MagicMock()
-    json_bot = SimpleBot(system_prompt="Test prompt", json_mode=True, memory=mock_memory)
+    json_bot = SimpleBot(
+        system_prompt="Test prompt", json_mode=True, memory=mock_memory
+    )
     json_html = json_bot.generate_config_html()
     assert "Yes" in json_html  # JSON Mode on
     assert "MagicMock" in json_html  # memory class name

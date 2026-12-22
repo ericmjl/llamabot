@@ -233,7 +233,6 @@ def test_agentbot_call_with_globals_dict():
 
 def test_agentbot_display_with_marimo():
     """_display_ renders mermaid when marimo is available, and raises ImportError otherwise."""
-    from llamabot.components.pocketflow import flow_to_mermaid
 
     bot = AgentBot(tools=[echo_function])
 

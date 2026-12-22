@@ -36,7 +36,6 @@ def test_collect_markdown_files():
 def test_extract_module_docstring():
     """extract_module_docstring reads the docstring, tolerates its absence,
     and raises on invalid syntax."""
-    import tempfile
     from pathlib import Path
 
     # Module with a docstring
@@ -96,7 +95,6 @@ def test_collect_python_modules():
 
 def test_build_docstore():
     """Test that the docstore can be built."""
-    import tempfile
     from unittest.mock import MagicMock, patch
 
     with tempfile.TemporaryDirectory() as temp_dir:
@@ -152,7 +150,6 @@ def test_build_docstore():
 def test_create_mcp_server():
     """Test that the MCP server can be created."""
     import shutil
-    import tempfile
     from unittest.mock import MagicMock, patch
 
     # Mock the docstore path to use a temporary directory
