@@ -9,7 +9,6 @@ from types import SimpleNamespace
 from typing import Any, Optional
 
 import httpx
-from PIL import Image
 
 from llamabot.components.messages import AIMessage
 
@@ -90,6 +89,10 @@ class ImageReference(str):
         path = Path(path)
         fmt = SUPPORTED_SAVE_EXTENSIONS.get(path.suffix.lower())
         if fmt:
+            # @spec IMP-BND-004
+            from llamabot.utils import require_extra
+
+            Image = require_extra("image", "PIL.Image")
             img = Image.open(BytesIO(self.to_bytes()))
             if fmt == "JPEG":
                 img = img.convert("RGB")

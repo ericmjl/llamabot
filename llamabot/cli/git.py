@@ -8,18 +8,59 @@ from typing import Optional
 import typer
 from pydantic import BaseModel, Field, model_validator
 from pyprojroot import here
-from rich.console import Console
 
 from llamabot import SimpleBot, prompt
 from llamabot.bot.structuredbot import StructuredBot
 from llamabot.code_manipulation import get_git_diff
 from llamabot.config import default_language_model
+
+
 from llamabot.prompt_library.git import (
     compose_git_activity_report,
     compose_release_notes,
 )
 
 gitapp = typer.Typer()
+
+
+def get_console():
+    """Return the Console class, honoring patches of this module's attribute.
+
+    Tests patch ``llamabot.cli.git.Console``; the patched object wins while a
+    patch is active. Otherwise rich is imported lazily so this module stays
+    importable on a core-only install.
+
+    :return: A rich Console class (or the test's stand-in for it).
+    """
+    console_cls = globals().get("Console")
+    if console_cls is not None:
+        return console_cls
+    from rich.console import Console
+
+    return Console
+
+
+def __getattr__(name: str):
+    """Resolve ``Console`` lazily so this module imports without rich installed.
+
+    Tests patch ``llamabot.cli.git.Console``; once patched, attribute access
+    returns the patched object. On a core-only install the attribute simply
+    stays unresolved until a command that needs it runs.
+
+    :param name: The attribute name being accessed.
+    :return: The resolved attribute value.
+    :raises AttributeError: If no lazy or explicit attribute matches.
+    """
+    if name == "Console":
+        try:
+            from rich.console import Console
+        except ImportError as e:
+            raise ImportError(
+                "rich is required for this command. "
+                "Install it with `pip install llamabot[cli]`."
+            ) from e
+        return Console
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 class CommitType(str, Enum):
@@ -334,7 +375,7 @@ def write_release_notes(
         log_info = repo.git.log(f"{tags[-2].commit.hexsha}..{tags[-1].commit.hexsha}")
 
     # Generate release notes with explicit version
-    console = Console()
+    console = get_console()()
     bot = SimpleBot(
         "You are an expert software developer "
         "who knows how to write excellent release notes based on git commit logs.",
@@ -416,7 +457,7 @@ def report(
         stream_target="none",
     )
 
-    console = Console()
+    console = get_console()()
     with console.status("[bold green]Generating report...", spinner="dots"):
         report = bot(
             compose_git_activity_report(

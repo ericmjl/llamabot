@@ -1,16 +1,9 @@
 """CLI for creating and keeping Markdown documentation up-to-date."""
 
-try:
-    import frontmatter
-except ImportError:
-    raise ImportError(
-        "frontmatter is not installed. Please install it with `pip install llamabot[cli]`."
-    )
-
 from enum import Enum
 from pathlib import Path
+from typing import Any
 
-import requests
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pyprojroot import here
 from typer import Typer
@@ -52,7 +45,9 @@ class MarkdownSourceFile(BaseModel):
 
     model_config = ConfigDict(arbitrary_types_allowed=True)
     file_path: Path = Field(..., description="Path to the Markdown source file.")
-    post: frontmatter.Post = Field(..., description="The Markdown content.")
+    # The parsed python-frontmatter post object. Typed as Any so that this
+    # module imports without python-frontmatter installed.
+    post: Any = Field(..., description="The Markdown content.")
     diataxis_type: DiataxisType | None = Field(
         None, description="The type of diataxis to use for the documentation."
     )
@@ -70,6 +65,8 @@ class MarkdownSourceFile(BaseModel):
 
     def __init__(self, file_path: Path):
         # Initialize with basic file info first
+        import frontmatter
+
         file_post = frontmatter.load(str(file_path))  # Convert Path to str
         super().__init__(file_path=file_path, post=file_post)
 
@@ -82,6 +79,8 @@ class MarkdownSourceFile(BaseModel):
         if self.post.get("diataxis_type"):
             self.diataxis_type = DiataxisType(self.post.get("diataxis_type"))
             if self.diataxis_type in diataxis_sources:
+                import requests
+
                 response = requests.get(diataxis_sources[self.diataxis_type])
                 if response.status_code == 200:
                     self.diataxis_source = response.text
@@ -94,6 +93,7 @@ class MarkdownSourceFile(BaseModel):
 
     def save(self):
         """Save the Markdown source file with the updated content."""
+        import frontmatter
 
         with open(self.file_path, "w") as f:
             f.write(frontmatter.dumps(self.post))

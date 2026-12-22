@@ -4,7 +4,14 @@ import json
 from typing import Callable, List, Optional
 
 from loguru import logger
-from pocketflow import Node
+
+try:
+    from pocketflow import Node
+except ImportError as e:  # @spec IMP-BND-005
+    raise ImportError(
+        "pocketflow is required for AgentBot tools and nodeify. "
+        "Install it with `pip install llamabot[agent]`."
+    ) from e
 
 from llamabot.recorder import Span, get_current_span
 

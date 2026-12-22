@@ -7,7 +7,6 @@ from typing import Any, Callable, Dict, List
 
 from loguru import logger
 
-from llamabot.components.pocketflow import nodeify as nodeify_decorator
 from llamabot.recorder import span as span_decorator
 
 from llamabot.mcp.session import PersistentMCPClientSession
@@ -190,7 +189,10 @@ def apply_llamabot_tool_wrappers(
         operation_name=function_dict.get("name"),
         exclude_args=exclude_args or [],
     )(wrapped)
-    wrapped = nodeify_decorator(loopback_name=loopback_name)(wrapped)
+    # @spec IMP-BND-007
+    from llamabot.components.pocketflow import nodeify
+
+    wrapped = nodeify(loopback_name=loopback_name)(wrapped)
     return wrapped
 
 

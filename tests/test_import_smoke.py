@@ -9,17 +9,24 @@ These tests verify that:
 import json
 import subprocess
 import sys
-import time
 
 MAX_BARE_IMPORT = 0.5
 MAX_SIMPLEBOT_IMPORT = 1.0
 
 
+# @spec IMP-TIME-001
 def test_bare_import_fast():
-    """import llamabot should complete in under 0.5 s."""
-    start = time.perf_counter()
-
-    elapsed = time.perf_counter() - start
+    """import llamabot should complete in under 0.5 s in a fresh interpreter."""
+    script = (
+        "import time; "
+        "t0 = time.perf_counter(); "
+        "import llamabot; "
+        "print(time.perf_counter() - t0)"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", script], capture_output=True, text=True, check=True
+    )
+    elapsed = float(result.stdout.strip())
     assert (
         elapsed < MAX_BARE_IMPORT
     ), f"import llamabot took {elapsed:.3f}s (> {MAX_BARE_IMPORT}s)"

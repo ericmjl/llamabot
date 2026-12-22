@@ -1,9 +1,35 @@
 """Utility functions."""
 
+import importlib
 from pathlib import Path
 from typing import Optional, Dict, List, Tuple
 
 from pyprojroot import here
+
+
+# @spec IMP-BND-008
+def require_extra(extra: str, *module_names: str):
+    """Import the first importable module, or raise a friendly ImportError.
+
+    Use this at the boundary where a feature needs an optional dependency:
+    the returned module is ready to use, and a missing dependency surfaces
+    as an error that tells the user which extras group to install.
+
+    :param extra: The llamabot extras group that provides the module.
+    :param module_names: Candidate import names to try, in order.
+    :return: The first successfully imported module.
+    :raises ImportError: If none of the modules are installed.
+    """
+    for name in module_names:
+        try:
+            return importlib.import_module(name)
+        except ImportError:
+            continue
+    raise ImportError(
+        f"This feature requires the optional dependency "
+        f"{', '.join(module_names)}, which is not installed. "
+        f"Install it with `pip install llamabot[{extra}]`."
+    )
 
 
 def get_object_name(obj):

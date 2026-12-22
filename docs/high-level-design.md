@@ -90,6 +90,7 @@ Cross-cutting infrastructure (each has its own LLD under `designs/<feature>/`):
 - [Git CLI worktree-safe path resolution (LLD)](designs/git-cli/LLD.md)
 - [Responses-only models (LLD)](designs/responses-api/LLD.md)
 - [Embedded document stores — SQLite-vec and DuckDB (LLD)](designs/docstore/LLD.md)
+- [Import structure and optional extras (LLD)](designs/import-structure/LLD.md)
 - [Unified chat memory (topic note)](design/unified_chat_memory.md)
 - [Observability (topic note)](design/observability.md)
 - [Log viewer (topic note)](design/log_viewer.md)

@@ -6,8 +6,6 @@ from pathlib import Path
 
 import typer
 
-from llamabot import SimpleBot, LanceDBDocStore
-
 from . import (
     blog,
     configure,
@@ -74,6 +72,8 @@ def chat(
 
     :param save: Whether to save the chat to a file.
     """
+    # @spec IMP-CLI-002
+    from llamabot import LanceDBDocStore, SimpleBot
 
     memory = LanceDBDocStore(
         table_name=f"{datetime.now().strftime('%Y-%m-%d-%H-%M-%S')}-chat",

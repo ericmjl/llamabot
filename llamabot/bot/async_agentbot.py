@@ -20,7 +20,13 @@ import asyncio
 import uuid
 from typing import Callable, List, Optional
 
-from pocketflow import AsyncFlow, AsyncNode, Node
+try:
+    from pocketflow import AsyncFlow, AsyncNode, Node
+except ImportError as e:  # @spec IMP-BND-006
+    raise ImportError(
+        "pocketflow is required for AsyncAgentBot. "
+        "Install it with `pip install llamabot[agent]`."
+    ) from e
 
 from llamabot.bot.agentbot import _validate_tools
 from llamabot.components.pocketflow import DecideNode
