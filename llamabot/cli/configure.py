@@ -13,7 +13,7 @@ def default_model(model_name=None):
     """Configure the default model for llamabot.
 
     If no model name is provided,
-    or if the model name is not one of those that the user's API key has access to,
+    or if the model name is not one that LiteLLM knows about,
     then the user will be prompted for a model name.
 
     :param model_name: The name of the model to be used for default
@@ -28,21 +28,15 @@ def default_model(model_name=None):
 
     from dotenv import load_dotenv
 
-    from llamabot.config import llamabotrc_path
+    from llamabot.config import configured_litellm, llamabotrc_path
 
     load_dotenv(llamabotrc_path)
 
-    try:
-        import openai
-    except ImportError:
-        raise ImportError(
-            "openai is not installed. Please install it with `pip install openai`."
-        )
-    client = openai.OpenAI()
-
-    model_list = client.models.list()
-    available_models = [x.id for x in model_list if "gpt" in x.id]
-    available_models.sort()
+    litellm = configured_litellm()
+    model_cost = getattr(litellm, "model_cost", None) or {}
+    available_models = sorted(
+        name for name, info in model_cost.items() if info.get("mode") == "chat"
+    )
 
     if model_name in available_models:
         configure_environment_variable(
@@ -52,7 +46,7 @@ def default_model(model_name=None):
 
     completer = WordCompleter(available_models)
 
-    typer.echo("These are the GPT models available to you:")
+    typer.echo("These are the chat models known to LiteLLM:")
     for model in available_models:
         typer.echo(model)
 

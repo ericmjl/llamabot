@@ -75,7 +75,7 @@ Measured with `tests/test_import_smoke.py` and `tests/test_import_boundaries.py`
 | --- | --- |
 | `llamabot/utils.py` | Add `require_extra()` helper. |
 | `llamabot/cli/__init__.py` | Move `SimpleBot`/`LanceDBDocStore` imports into `chat()`. |
-| `llamabot/cli/configure.py` | Move `openai` import into `default_model()`. |
+| `llamabot/cli/configure.py` | Drop the `openai` dependency; the model list sources LiteLLM's `model_cost` catalog instead of the OpenAI API. |
 | `llamabot/cli/docs.py` | Move `requests` import into the fetch method. |
 | `llamabot/cli/git.py` | Move `rich.console.Console` import into the two functions that use it. |
 | `llamabot/cli/repo.py` | Move `git` import into the clone command. |
@@ -88,10 +88,11 @@ Measured with `tests/test_import_smoke.py` and `tests/test_import_boundaries.py`
 
 ## Decisions and non-goals
 
-- `openai` (used by `llamabot configure default-model`) is declared in no
-  extra. The command now lazy-imports it with a plain `pip install openai`
-  hint. Moving it into an extra or rewriting the command against litellm is
-  deferred; the import boundary does not depend on it.
+- `openai` was dropped entirely: `llamabot configure default-model` now lists
+  chat-capable models from LiteLLM's `model_cost` catalog rather than the
+  models available to an OpenAI API key, so the command needs no API key and
+  no extra. The trade-off is that the list is LiteLLM's static catalog, not a
+  live per-key listing, which LiteLLM cannot provide provider-neutrally.
 - The docstore backends were already function-level lazy and are unchanged.
 - `components.api` (fastapi) and `components.chatui` (panel) are deliberate
   web-surface modules that nobody imports eagerly; they are unchanged.
