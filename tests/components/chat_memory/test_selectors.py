@@ -177,53 +177,33 @@ def test_llm_selector_select_parent_multiple_candidates():
     stand_in.assert_called_once()
 
 
-def test_llm_selector_select_parent_llm_invalid_response():
-    """Test handling invalid LLM response."""
+def test_llm_selector_select_parent_fail_closed():
+    """An invalid LLM response or an LLM exception both fall back to the newest valid node."""
     selector = LLMNodeSelector(model="gpt-4o-mini")
-    graph = nx.DiGraph()
 
-    # Create multiple assistant nodes
-    a1 = assistant("Hello there!")
-    a2 = assistant("I'm doing well!")
-
-    graph.add_node(1, node=Mock(message=a1, parent_id=None))
-    graph.add_node(2, node=Mock(message=a2, parent_id=1))
+    def two_node_graph():
+        graph = nx.DiGraph()
+        a1 = assistant("Hello there!")
+        a2 = assistant("I'm doing well!")
+        graph.add_node(1, node=Mock(message=a1, parent_id=None))
+        graph.add_node(2, node=Mock(message=a2, parent_id=1))
+        return graph
 
     message = user("What's the weather?")
-    # A dict has no selected_node_id attribute, so selection fails closed.
+
+    # A dict result has no selected_node_id attribute, so selection fails closed.
+    graph = two_node_graph()
     stand_in = selector_bot_stand_in(
         call_result={"selected_node_id": 999, "reasoning": "Invalid node"}
     )
-    with patch(
-        "llamabot.bot.structuredbot.StructuredBot",
-        return_value=stand_in,
-    ):
-        result = selector.select_parent(graph, message)
-        # Should fall back to most recent valid node
-        assert result == 2
+    with patch("llamabot.bot.structuredbot.StructuredBot", return_value=stand_in):
+        assert selector.select_parent(graph, message) == 2
 
-
-def test_llm_selector_select_parent_llm_exception():
-    """Test handling LLM exceptions."""
-    selector = LLMNodeSelector(model="gpt-4o-mini")
-    graph = nx.DiGraph()
-
-    # Create multiple assistant nodes
-    a1 = assistant("Hello there!")
-    a2 = assistant("I'm doing well!")
-
-    graph.add_node(1, node=Mock(message=a1, parent_id=None))
-    graph.add_node(2, node=Mock(message=a2, parent_id=1))
-
-    message = user("What's the weather?")
+    # An exception from the LLM call also falls back.
+    graph = two_node_graph()
     stand_in = selector_bot_stand_in(call_error=Exception("LLM error"))
-    with patch(
-        "llamabot.bot.structuredbot.StructuredBot",
-        return_value=stand_in,
-    ):
-        result = selector.select_parent(graph, message)
-        # Should fall back to most recent valid node
-        assert result == 2
+    with patch("llamabot.bot.structuredbot.StructuredBot", return_value=stand_in):
+        assert selector.select_parent(graph, message) == 2
 
 
 def test_llm_selector_get_candidate_nodes():

@@ -155,7 +155,7 @@ def test_imagebot_imports_without_pillow():
     run_probe_with_blocked_modules("from llamabot import ImageBot", blocked=["PIL"])
 
 
-# @spec IMP-BND-003
+# @spec IMP-BND-003, IMP-CLI-001
 def test_cli_app_registers_with_core_dependencies_only():
     """The CLI app must import with CLI-extra and all other extras blocked."""
     run_probe_with_blocked_modules(
@@ -168,15 +168,6 @@ def test_cli_app_time_budget():
     """Importing the CLI app must stay under 1.5 s."""
     elapsed, _ = run_probe("from llamabot.cli import app")
     assert elapsed < 1.5, f"llamabot.cli import took {elapsed:.3f}s"
-
-
-# @spec IMP-CLI-001
-def test_cli_app_imports_without_cli_extra_dependencies():
-    """The CLI app must import even when CLI-extra dependencies are missing."""
-    run_probe_with_blocked_modules(
-        "from llamabot.cli import app",
-        blocked=["rich", "git", "nbformat", "frontmatter", "pyperclip", "openai"],
-    )
 
 
 # @spec IMP-BND-005

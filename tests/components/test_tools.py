@@ -36,18 +36,18 @@ def test_json_schema_type():
     assert json_schema_type("unknown") == "string"  # default case
 
 
-def test_parse_docstring_numpy_style():
-    """Test parsing numpy-style docstrings."""
+def test_function_to_dict_numpy_style():
+    """numpy-style docstrings parse into name, description, typed properties, and required."""
 
     def numpy_func(a: int, b: str) -> str:
-        """Add two numbers together.
+        """Add two values together.
 
         Parameters
         ----------
         a : int
-            The first number to add
+            The first value
         b : str, optional
-            The second number to add, defaults to "default"
+            The second value, defaults to "default"
 
         Returns
         -------
@@ -57,23 +57,21 @@ def test_parse_docstring_numpy_style():
         return f"{a} {b}"
 
     result = function_to_dict(numpy_func)
-    assert result["description"] == "Add two numbers together."
-    assert "a" in result["parameters"]["properties"]
+    assert result["name"] == "numpy_func"
+    assert "Add two values together." in result["description"]
     assert result["parameters"]["properties"]["a"]["type"] == "integer"
-    assert (
-        result["parameters"]["properties"]["a"]["description"]
-        == "The first number to add"
-    )
-    assert "b" in result["parameters"]["properties"]
+    assert result["parameters"]["properties"]["a"]["description"] == "The first value"
     assert result["parameters"]["properties"]["b"]["type"] == "string"
     assert (
         result["parameters"]["properties"]["b"]["description"]
-        == 'The second number to add, defaults to "default"'
+        == 'The second value, defaults to "default"'
     )
+    assert "a" in result["parameters"]["required"]
+    assert "b" in result["parameters"]["required"]
 
 
-def test_parse_docstring_google_style():
-    """Test parsing google-style docstrings."""
+def test_function_to_dict_google_style():
+    """google-style docstrings parse into name, description, typed properties, and required."""
 
     def google_func(x: int, y: float, name: str) -> float:
         """Calculate the sum of two numbers.
@@ -89,151 +87,15 @@ def test_parse_docstring_google_style():
         return x + y
 
     result = function_to_dict(google_func)
-    assert result["description"] == "Calculate the sum of two numbers."
-    assert "x" in result["parameters"]["properties"]
+    assert result["name"] == "google_func"
+    assert "Calculate the sum of two numbers." in result["description"]
     assert result["parameters"]["properties"]["x"]["type"] == "integer"
     assert result["parameters"]["properties"]["x"]["description"] == "The first number"
-    assert "y" in result["parameters"]["properties"]
     assert result["parameters"]["properties"]["y"]["type"] == "number"
     assert (
         result["parameters"]["properties"]["y"]["description"]
         == "The second number, optional"
     )
-    assert "name" in result["parameters"]["properties"]
-    assert result["parameters"]["properties"]["name"]["type"] == "string"
-    assert (
-        result["parameters"]["properties"]["name"]["description"]
-        == "The name of the calculation"
-    )
-
-
-def test_parse_docstring_sphinx_style():
-    """Test parsing sphinx-style docstrings."""
-
-    def sphinx_func(data: list, threshold: float, verbose: bool) -> dict:
-        """Process data with given parameters.
-
-        :param data: The input data to process
-        :type data: list
-        :param threshold: The threshold value for processing
-        :type threshold: float
-        :param verbose: Whether to print verbose output
-        :type verbose: bool
-        :return: The processed result
-        :rtype: dict
-        """
-        return {"processed": True}
-
-    result = function_to_dict(sphinx_func)
-    assert result["description"] == "Process data with given parameters."
-    assert "data" in result["parameters"]["properties"]
-    assert result["parameters"]["properties"]["data"]["type"] == "array"
-    assert (
-        result["parameters"]["properties"]["data"]["description"]
-        == "The input data to process"
-    )
-    assert "threshold" in result["parameters"]["properties"]
-    assert result["parameters"]["properties"]["threshold"]["type"] == "number"
-    assert (
-        result["parameters"]["properties"]["threshold"]["description"]
-        == "The threshold value for processing"
-    )
-    assert "verbose" in result["parameters"]["properties"]
-    assert result["parameters"]["properties"]["verbose"]["type"] == "boolean"
-    assert (
-        result["parameters"]["properties"]["verbose"]["description"]
-        == "Whether to print verbose output"
-    )
-
-
-def test_parse_docstring_mixed_style():
-    """Test parsing docstrings with mixed or unknown style."""
-
-    def mixed_func() -> str:
-        """Simple function with basic description.
-
-        This is a simple function that does something.
-        """
-        return "hello"
-
-    result = function_to_dict(mixed_func)
-    assert "Simple function with basic description." in result["description"]
-    # The long description is not included in the short description by docstring-parser
-    # This is expected behavior - docstring-parser separates short and long descriptions
-    assert result["parameters"]["properties"] == {}
-
-
-def test_parse_docstring_empty():
-    """Test parsing empty docstrings."""
-
-    def empty_func() -> str:
-        """"""
-        return "hello"
-
-    result = function_to_dict(empty_func)
-    assert result["description"] == ""
-    assert result["parameters"]["properties"] == {}
-
-
-def test_function_to_dict_numpy_style():
-    """Test function_to_dict with numpy-style docstring."""
-
-    def numpy_func(a: int, b: str) -> str:
-        """Add two values together.
-
-        Parameters
-        ----------
-        a : int
-            The first value
-        b : str
-            The second value
-
-        Returns
-        -------
-        str
-            The concatenated result
-        """
-        return f"{a} {b}"
-
-    result = function_to_dict(numpy_func)
-    assert result["name"] == "numpy_func"
-    assert "Add two values together." in result["description"]
-    assert "a" in result["parameters"]["properties"]
-    assert result["parameters"]["properties"]["a"]["type"] == "integer"
-    assert result["parameters"]["properties"]["a"]["description"] == "The first value"
-    assert "b" in result["parameters"]["properties"]
-    assert result["parameters"]["properties"]["b"]["type"] == "string"
-    assert result["parameters"]["properties"]["b"]["description"] == "The second value"
-    assert "a" in result["parameters"]["required"]
-    assert "b" in result["parameters"]["required"]
-
-
-def test_function_to_dict_google_style():
-    """Test function_to_dict with google-style docstring."""
-
-    def google_func(x: int, y: float, name: str) -> float:
-        """Calculate the sum of two numbers.
-
-        Args:
-            x (int): The first number
-            y (float): The second number
-            name (str): The name of the calculation
-
-        Returns:
-            float: The sum of x and y
-        """
-        return x + y
-
-    result = function_to_dict(google_func)
-    assert result["name"] == "google_func"
-    assert "Calculate the sum of two numbers." in result["description"]
-    assert "x" in result["parameters"]["properties"]
-    assert result["parameters"]["properties"]["x"]["type"] == "integer"
-    assert result["parameters"]["properties"]["x"]["description"] == "The first number"
-    assert "y" in result["parameters"]["properties"]
-    assert result["parameters"]["properties"]["y"]["type"] == "number"
-    assert result["parameters"]["properties"]["y"]["description"] == "The second number"
-    assert "name" in result["parameters"]["properties"]
     assert result["parameters"]["properties"]["name"]["type"] == "string"
     assert (
         result["parameters"]["properties"]["name"]["description"]
@@ -245,7 +107,7 @@ def test_function_to_dict_google_style():
 
 
 def test_function_to_dict_sphinx_style():
-    """Test function_to_dict with sphinx-style docstring."""
+    """sphinx-style docstrings parse into name, description, typed properties, and required."""
 
     def sphinx_func(data: List[int], threshold: float, verbose: bool) -> Dict[str, int]:
         """Process data with given parameters.
@@ -264,19 +126,16 @@ def test_function_to_dict_sphinx_style():
     result = function_to_dict(sphinx_func)
     assert result["name"] == "sphinx_func"
     assert "Process data with given parameters." in result["description"]
-    assert "data" in result["parameters"]["properties"]
     assert result["parameters"]["properties"]["data"]["type"] == "array"
     assert (
         result["parameters"]["properties"]["data"]["description"]
         == "The input data to process"
     )
-    assert "threshold" in result["parameters"]["properties"]
     assert result["parameters"]["properties"]["threshold"]["type"] == "number"
     assert (
         result["parameters"]["properties"]["threshold"]["description"]
         == "The threshold value for processing"
     )
-    assert "verbose" in result["parameters"]["properties"]
     assert result["parameters"]["properties"]["verbose"]["type"] == "boolean"
     assert (
         result["parameters"]["properties"]["verbose"]["description"]
@@ -287,8 +146,33 @@ def test_function_to_dict_sphinx_style():
     assert "verbose" in result["parameters"]["required"]
 
 
-def test_function_to_dict_complex_types():
-    """Test function_to_dict with complex type annotations."""
+def test_parse_docstring_unstructured_and_empty():
+    """Unrecognized docstring styles keep the short description; empty docstrings stay empty."""
+
+    def mixed_func() -> str:
+        """Simple function with basic description.
+
+        This is a simple function that does something.
+        """
+        return "hello"
+
+    result = function_to_dict(mixed_func)
+    assert "Simple function with basic description." in result["description"]
+    # The long description is not included in the short description by docstring-parser
+    # This is expected behavior - docstring-parser separates short and long descriptions
+    assert result["parameters"]["properties"] == {}
+
+    def empty_func() -> str:
+        """"""
+        return "hello"
+
+    result = function_to_dict(empty_func)
+    assert result["description"] == ""
+    assert result["parameters"]["properties"] == {}
+
+
+def test_function_to_dict_complex_types_and_missing_docstring():
+    """function_to_dict maps complex annotations and tolerates missing docstrings."""
 
     def complex_func(data: List[str], config: Dict[str, Any]) -> str:
         """Process complex data types.
@@ -307,10 +191,6 @@ def test_function_to_dict_complex_types():
     assert result["parameters"]["properties"]["config"]["type"] == "object"
     assert "data" in result["parameters"]["required"]
     assert "config" in result["parameters"]["required"]
-
-
-def test_function_to_dict_no_docstring():
-    """Test function_to_dict with no docstring."""
 
     def no_docstring_func(a: int, b: str) -> bool:
         return True
@@ -462,7 +342,7 @@ def test_tool_decorator():
 
 
 def test_tool_with_nodeify():
-    """Test that @tool always applies AgentBot integration."""
+    """Bare @tool attaches AgentBot integration and stays callable."""
     from llamabot.components.pocketflow import DECIDE_NODE_ACTION
 
     @tool
@@ -475,6 +355,7 @@ def test_tool_with_nodeify():
     assert hasattr(test_func, "loopback_name")
     assert test_func.loopback_name == DECIDE_NODE_ACTION
     assert hasattr(test_func, "json_schema")
+    assert test_func("test") == "test"
 
 
 def test_tool_with_custom_loopback_name():
@@ -492,61 +373,15 @@ def test_tool_with_custom_loopback_name():
     assert hasattr(test_func, "json_schema")
 
 
-def test_tool_with_span_default():
-    """Test that @tool applies span decorator by default."""
+@pytest.mark.parametrize(
+    "decorator",
+    [tool(span=True), tool(span=False)],
+    ids=["span_true", "span_false"],
+)
+def test_tool_with_span_enabled(decorator):
+    """@tool(span=...) keeps AgentBot integration whether or not spans are on."""
 
-    @tool
-    def test_func(arg: str) -> str:
-        """Test function."""
-        return arg
-
-    # Check that AgentBot integration was applied
-    assert hasattr(test_func, "func")
-    assert hasattr(test_func, "loopback_name")
-    # Check that json_schema is present
-    assert hasattr(test_func, "json_schema")
-    # Function should still be callable
-    assert test_func("test") == "test"
-
-
-def test_tool_with_span_explicit():
-    """Test that @tool(span=True) explicitly applies span decorator."""
-
-    @tool(span=True)
-    def test_func(arg: str) -> str:
-        """Test function."""
-        return arg
-
-    # Check that AgentBot integration was applied
-    assert hasattr(test_func, "func")
-    assert hasattr(test_func, "loopback_name")
-    # Check that json_schema is present
-    assert hasattr(test_func, "json_schema")
-    # Function should still be callable
-    assert test_func("test") == "test"
-
-
-def test_tool_with_span_false():
-    """Test that @tool(span=False) disables span decorator."""
-
-    @tool(span=False)
-    def test_func(arg: str) -> str:
-        """Test function."""
-        return arg
-
-    # Check that AgentBot integration was applied
-    assert hasattr(test_func, "func")
-    assert hasattr(test_func, "loopback_name")
-    # Check that json_schema is present
-    assert hasattr(test_func, "json_schema")
-    # Function should still be callable
-    assert test_func("test") == "test"
-
-
-def test_tool_with_span_and_options():
-    """Test that @tool(span=True) applies span with options."""
-
-    @tool(span=True)
+    @decorator
     def test_func(arg: str) -> str:
         """Test function."""
         return arg
@@ -575,22 +410,6 @@ def test_tool_decorator_order():
     assert test_func.loopback_name == "custom"
     # json_schema should be accessible (proxied through FuncNode)
     assert hasattr(test_func, "json_schema")
-
-
-def test_tool_backward_compatibility():
-    """Test that @tool without parentheses still works."""
-
-    @tool
-    def test_func(arg: str) -> str:
-        """Test function."""
-        return arg
-
-    # Should have AgentBot integration applied
-    assert hasattr(test_func, "func")
-    assert hasattr(test_func, "loopback_name")
-    assert hasattr(test_func, "json_schema")
-    # Function should still be callable
-    assert test_func("test") == "test"
 
 
 def test_function_to_dict_with_default_values():

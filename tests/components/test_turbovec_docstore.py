@@ -33,74 +33,51 @@ def turbovec_store():
         pass
 
 
-def test_turbovec_append(turbovec_store):
-    """Test TurboVecDocStore append method."""
+def test_turbovec_append_and_extend(turbovec_store) -> None:
+    """append stores one document, extend stores several; retrieve finds both."""
     turbovec_store.reset()
-
     document = "Python is a programming language with clean syntax."
     turbovec_store.append(document)
-
     retrieved = turbovec_store.retrieve("Python programming", n_results=1)
     assert len(retrieved) == 1
     assert retrieved[0] == document
 
-
-def test_turbovec_extend(turbovec_store):
-    """Test TurboVecDocStore extend method."""
     turbovec_store.reset()
-
     documents = [
-        "Python is a programming language with clean syntax.",
         "FastAPI is a modern web framework for building APIs.",
-        "LanceDB is a vector database for storing embeddings.",
+        "Canine companions enjoy outdoor walks.",
+        "Vector databases store embeddings for search.",
     ]
     turbovec_store.extend(documents)
-
-    python_docs = turbovec_store.retrieve("Python programming", n_results=1)
-    assert len(python_docs) == 1
-    assert "Python" in python_docs[0]
-
-    all_docs = turbovec_store.retrieve("programming frameworks databases", n_results=3)
-    assert len(all_docs) == 3
-    assert set(all_docs) == set(documents)
+    single = turbovec_store.retrieve("web framework", n_results=1)
+    assert len(single) == 1
+    assert "FastAPI" in single[0]
+    both = turbovec_store.retrieve("canine embeddings", n_results=3)
+    assert len(both) == 3
+    assert set(both) == set(documents)
 
 
-def test_turbovec_append_avoids_duplicates(turbovec_store):
-    """Test that append skips duplicate documents."""
+def test_turbovec_avoids_duplicates(turbovec_store) -> None:
+    """append and extend both skip documents already in the store."""
     turbovec_store.reset()
-
     document = "This is a unique test document."
     turbovec_store.append(document)
     turbovec_store.append(document)
-
     assert turbovec_store.existing_records.count(document) == 1
 
-
-def test_turbovec_extend_avoids_duplicates(turbovec_store):
-    """Test that extend skips duplicate documents."""
     turbovec_store.reset()
-
     turbovec_store.append("Document one")
     turbovec_store.extend(["Document one", "Document two"])
-
     assert len(turbovec_store.existing_records) == 2
 
 
-def test_turbovec_retrieve_empty(turbovec_store):
-    """Test retrieve on an empty store returns empty list."""
+def test_turbovec_retrieve_empty_and_contains(turbovec_store) -> None:
+    """Empty stores retrieve nothing; membership checks stored text."""
     turbovec_store.reset()
-
-    results = turbovec_store.retrieve("anything", n_results=5)
-    assert results == []
-
-
-def test_turbovec_contains(turbovec_store):
-    """Test __contains__ method."""
-    turbovec_store.reset()
+    assert turbovec_store.retrieve("anything", n_results=5) == []
 
     document = "Test document for membership check"
     turbovec_store.append(document)
-
     assert document in turbovec_store
     assert "Non-existent document" not in turbovec_store
 

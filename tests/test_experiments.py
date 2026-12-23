@@ -151,7 +151,7 @@ def test_multiple_runs(db_path):
 
 
 def test_experiment_cleanup(db_path):
-    """Test that experiment resources are properly cleaned up."""
+    """Experiment resources close on both normal exit and exceptions."""
     exp = Experiment("cleanup_test", db_path=db_path)
 
     with exp:
@@ -165,18 +165,13 @@ def test_experiment_cleanup(db_path):
     with pytest.raises(Exception):
         exp.session.query(ExperimentRun).all()
 
-
-def test_experiment_exception_handling(db_path):
-    """Test that experiments handle exceptions properly."""
-    exp = Experiment("exception_test", db_path=db_path)
-
+    # An exception inside the context still closes the session.
+    failing = Experiment("exception_test", db_path=db_path)
     with pytest.raises(ValueError):
-        with exp:
+        with failing:
             raise ValueError("Test exception")
-
-    # Session should be closed
     with pytest.raises(Exception):
-        exp.session.query(ExperimentRun).all()
+        failing.session.query(ExperimentRun).all()
 
 
 def test_run_data_structure(db_path):

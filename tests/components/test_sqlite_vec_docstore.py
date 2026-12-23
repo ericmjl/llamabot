@@ -118,54 +118,49 @@ def test_reciprocal_rank_fusion_prefers_consensus() -> None:
     assert 3 in fused
 
 
-def test_sqlite_vec_append(sqlite_store) -> None:
-    """append stores a document that retrieve can find."""
+def test_sqlite_vec_append_and_extend(sqlite_store) -> None:
+    """append stores one document, extend stores several; retrieve finds both."""
+    sqlite_store.reset()
     document = "Python is a programming language with clean syntax."
     sqlite_store.append(document)
     retrieved = sqlite_store.retrieve("Python programming", n_results=1)
     assert len(retrieved) == 1
     assert retrieved[0] == document
 
-
-def test_sqlite_vec_extend(sqlite_store) -> None:
-    """extend stores several documents and retrieve returns them."""
+    sqlite_store.reset()
     documents = [
-        "Python is a programming language with clean syntax.",
         "FastAPI is a modern web framework for building APIs.",
         "Canine companions enjoy outdoor walks.",
+        "Vector databases store embeddings for search.",
     ]
     sqlite_store.extend(documents)
-    python_docs = sqlite_store.retrieve("Python programming", n_results=1)
-    assert len(python_docs) == 1
-    assert "Python" in python_docs[0]
+    single = sqlite_store.retrieve("web framework", n_results=1)
+    assert len(single) == 1
+    assert "FastAPI" in single[0]
+    both = sqlite_store.retrieve("canine embeddings", n_results=3)
+    assert len(both) == 3
+    assert set(both) == set(documents)
 
-    all_docs = sqlite_store.retrieve("Python FastAPI canine", n_results=3)
-    assert len(all_docs) == 3
-    assert set(all_docs) == set(documents)
 
-
-def test_sqlite_vec_append_avoids_duplicates(sqlite_store) -> None:
-    """append skips a document that is already in the store."""
+def test_sqlite_vec_avoids_duplicates(sqlite_store) -> None:
+    """append and extend both skip documents already in the store."""
+    sqlite_store.reset()
     document = "This is a unique test document."
     sqlite_store.append(document)
     sqlite_store.append(document)
     assert sqlite_store.existing_records.count(document) == 1
 
-
-def test_sqlite_vec_extend_avoids_duplicates(sqlite_store) -> None:
-    """extend skips documents that are already in the store."""
+    sqlite_store.reset()
     sqlite_store.append("Document one")
     sqlite_store.extend(["Document one", "Document two"])
     assert len(sqlite_store.existing_records) == 2
 
 
-def test_sqlite_vec_retrieve_empty(sqlite_store) -> None:
-    """retrieve on an empty store returns an empty list."""
+def test_sqlite_vec_retrieve_empty_and_contains(sqlite_store) -> None:
+    """Empty stores retrieve nothing; membership checks stored text."""
+    sqlite_store.reset()
     assert sqlite_store.retrieve("anything", n_results=5) == []
 
-
-def test_sqlite_vec_contains(sqlite_store) -> None:
-    """Membership checks the stored document text."""
     document = "Test document for membership check"
     sqlite_store.append(document)
     assert document in sqlite_store

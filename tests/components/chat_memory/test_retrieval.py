@@ -10,15 +10,10 @@ from llamabot.components.chat_memory.retrieval import (
 )
 
 
-def test_get_recent_messages_empty_graph():
-    """Test getting recent messages from empty graph."""
-    graph = nx.DiGraph()
-    result = get_recent_messages(graph, n_results=5)
-    assert result == []
+def test_get_recent_messages_empty_and_single():
+    """Empty graphs yield no recent messages; a single node yields one."""
+    assert get_recent_messages(nx.DiGraph(), n_results=5) == []
 
-
-def test_get_recent_messages_single_message():
-    """Test getting recent messages from single message."""
     graph = nx.DiGraph()
     msg = user("Hello")
     graph.add_node(1, node=Mock(message=msg, parent_id=None))
@@ -80,22 +75,14 @@ def test_get_recent_messages_limited_results():
     assert result[1] == a2
 
 
-def test_traverse_thread_path_empty():
-    """Test traversing thread path from non-existent node."""
-    graph = nx.DiGraph()
-    result = traverse_thread_path(graph, node_id=1, depth=5)
-    assert result == []
+def test_traverse_thread_path_empty_and_single():
+    """Empty graphs traverse to nothing; a single node traverses to itself."""
+    assert traverse_thread_path(nx.DiGraph(), 1, depth=5) == []
 
-
-def test_traverse_thread_path_single_node():
-    """Test traversing thread path from single node."""
     graph = nx.DiGraph()
-    msg = user("Hello")
+    msg = user("Solo")
     graph.add_node(1, node=Mock(message=msg, parent_id=None))
-
-    result = traverse_thread_path(graph, node_id=1, depth=5)
-    assert len(result) == 1
-    assert result[0] == msg
+    assert traverse_thread_path(graph, 1, depth=5) == [msg]
 
 
 def test_traverse_thread_path_linear():

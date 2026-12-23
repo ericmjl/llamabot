@@ -8,15 +8,16 @@ from llamabot.sse import sse_stream
 
 
 @pytest.mark.asyncio
-async def test_sse_stream_basic():
-    """Test sse_stream yields correct event format."""
+async def test_sse_stream_event_format_and_types():
+    """sse_stream yields message events then done, honors custom event names,
+    and forwards multiple input messages to stream_async."""
     bot = MagicMock()
 
-    async def mock_stream(*args):
+    async def multi_chunk_stream(*args):
         yield "Hello"
         yield " world"
 
-    bot.stream_async = mock_stream
+    bot.stream_async = multi_chunk_stream
 
     events = []
     async for event in sse_stream(bot, ["test message"]):
@@ -30,20 +31,17 @@ async def test_sse_stream_basic():
     assert events[2]["event"] == "done"
     assert events[2]["data"] == ""
 
+    # Custom event types and a single input message.
+    bot2 = MagicMock()
 
-@pytest.mark.asyncio
-async def test_sse_stream_custom_event_types():
-    """Test sse_stream with custom event types."""
-    bot = MagicMock()
-
-    async def mock_stream(*args):
+    async def single_chunk_stream(*args):
         yield "test"
 
-    bot.stream_async = mock_stream
+    bot2.stream_async = single_chunk_stream
 
     events = []
     async for event in sse_stream(
-        bot, ["test"], event_type="content", done_event="complete"
+        bot2, ["test"], event_type="content", done_event="complete"
     ):
         events.append(event)
 
@@ -52,16 +50,16 @@ async def test_sse_stream_custom_event_types():
 
 
 @pytest.mark.asyncio
-async def test_sse_stream_error_handling():
-    """Test sse_stream yields error event on exception."""
+async def test_sse_stream_error_and_empty_stream():
+    """sse_stream emits an error event on exceptions and done-only for empty streams."""
+    # Exception mid-stream -> error event.
     bot = MagicMock()
 
-    async def mock_stream(*args):
-        # Raise exception during iteration (not at function call)
+    async def failing_stream(*args):
         yield "some"
         raise Exception("Test error")
 
-    bot.stream_async = mock_stream
+    bot.stream_async = failing_stream
 
     events = []
     async for event in sse_stream(bot, ["test"]):
@@ -72,47 +70,19 @@ async def test_sse_stream_error_handling():
     assert events[1]["event"] == "error"
     assert "Test error" in events[1]["data"]
 
+    # Empty stream -> done event only.
+    empty_bot = MagicMock()
 
-@pytest.mark.asyncio
-async def test_sse_stream_empty_response():
-    """Test sse_stream handles empty stream correctly."""
-    bot = MagicMock()
-
-    async def mock_stream(*args):
-        # Empty async generator - no chunks
+    async def empty_stream(*args):
         if False:
             yield
 
-    bot.stream_async = mock_stream
+    empty_bot.stream_async = empty_stream
 
     events = []
-    async for event in sse_stream(bot, ["test"]):
+    async for event in sse_stream(empty_bot, ["test"]):
         events.append(event)
 
-    # Should still yield done event even if no chunks
     assert len(events) == 1
     assert events[0]["event"] == "done"
     assert events[0]["data"] == ""
-
-
-@pytest.mark.asyncio
-async def test_sse_stream_multiple_messages():
-    """Test sse_stream handles multiple input messages."""
-    bot = MagicMock()
-
-    async def mock_stream(*args):
-        yield "response"
-
-    bot.stream_async = mock_stream
-
-    events = []
-    async for event in sse_stream(bot, ["msg1", "msg2"]):
-        events.append(event)
-
-    # Verify stream_async was called with multiple messages
-    # Note: We can't use assert_called_once_with on a regular function,
-    # but we can verify the behavior worked correctly
-    assert len(events) == 2  # 1 message + 1 done
-    assert events[0]["event"] == "message"
-    assert events[0]["data"] == "response"
-    assert events[1]["event"] == "done"

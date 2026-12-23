@@ -98,54 +98,49 @@ def duckdb_store(tmp_path, monkeypatch):
     store.close()
 
 
-def test_duckdb_append(duckdb_store) -> None:
-    """append stores a document that retrieve can find."""
+def test_duckdb_append_and_extend(duckdb_store) -> None:
+    """append stores one document, extend stores several; retrieve finds both."""
+    duckdb_store.reset()
     document = "Python is a programming language with clean syntax."
     duckdb_store.append(document)
     retrieved = duckdb_store.retrieve("Python programming", n_results=1)
     assert len(retrieved) == 1
     assert retrieved[0] == document
 
-
-def test_duckdb_extend(duckdb_store) -> None:
-    """extend stores several documents and retrieve returns them."""
+    duckdb_store.reset()
     documents = [
-        "Python is a programming language with clean syntax.",
         "FastAPI is a modern web framework for building APIs.",
         "Canine companions enjoy outdoor walks.",
+        "Vector databases store embeddings for search.",
     ]
     duckdb_store.extend(documents)
-    python_docs = duckdb_store.retrieve("Python programming", n_results=1)
-    assert len(python_docs) == 1
-    assert "Python" in python_docs[0]
+    single = duckdb_store.retrieve("web framework", n_results=1)
+    assert len(single) == 1
+    assert "FastAPI" in single[0]
+    both = duckdb_store.retrieve("canine embeddings", n_results=3)
+    assert len(both) == 3
+    assert set(both) == set(documents)
 
-    all_docs = duckdb_store.retrieve("Python FastAPI canine", n_results=3)
-    assert len(all_docs) == 3
-    assert set(all_docs) == set(documents)
 
-
-def test_duckdb_append_avoids_duplicates(duckdb_store) -> None:
-    """append skips a document that is already in the store."""
+def test_duckdb_avoids_duplicates(duckdb_store) -> None:
+    """append and extend both skip documents already in the store."""
+    duckdb_store.reset()
     document = "This is a unique test document."
     duckdb_store.append(document)
     duckdb_store.append(document)
     assert duckdb_store.existing_records.count(document) == 1
 
-
-def test_duckdb_extend_avoids_duplicates(duckdb_store) -> None:
-    """extend skips documents that are already in the store."""
+    duckdb_store.reset()
     duckdb_store.append("Document one")
     duckdb_store.extend(["Document one", "Document two"])
     assert len(duckdb_store.existing_records) == 2
 
 
-def test_duckdb_retrieve_empty(duckdb_store) -> None:
-    """retrieve on an empty store returns an empty list."""
+def test_duckdb_retrieve_empty_and_contains(duckdb_store) -> None:
+    """Empty stores retrieve nothing; membership checks stored text."""
+    duckdb_store.reset()
     assert duckdb_store.retrieve("anything", n_results=5) == []
 
-
-def test_duckdb_contains(duckdb_store) -> None:
-    """Membership checks the stored document text."""
     document = "Test document for membership check"
     duckdb_store.append(document)
     assert document in duckdb_store

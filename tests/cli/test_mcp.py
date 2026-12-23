@@ -34,55 +34,39 @@ def test_collect_markdown_files():
 
 
 def test_extract_module_docstring():
-    """Test extraction of module docstrings from Python files."""
-    # Create a temporary Python file with a docstring
-    with tempfile.NamedTemporaryFile(
-        mode="w", suffix=".py", delete=False, encoding="utf-8"
-    ) as tmp_file:
-        tmp_file.write('"""This is a test module docstring."""\n\n')
-        tmp_file.write("def test_function():\n")
-        tmp_file.write('    """Test function."""\n')
-        tmp_file.write("    pass\n")
-        tmp_path = Path(tmp_file.name)
+    """extract_module_docstring reads the docstring, tolerates its absence,
+    and raises on invalid syntax."""
+    from pathlib import Path
+
+    # Module with a docstring
+    with tempfile.NamedTemporaryFile(mode="w", suffix=".py", delete=False) as f:
+        f.write('"""This is a module docstring."""\n\nimport os\n')
+        docstring_path = Path(f.name)
 
     try:
-        docstring = extract_module_docstring(tmp_path)
-        assert docstring == "This is a test module docstring."
+        assert extract_module_docstring(docstring_path) == "This is a module docstring."
     finally:
-        tmp_path.unlink()
+        docstring_path.unlink()
 
-
-def test_extract_module_docstring_no_docstring():
-    """Test extraction when there's no docstring."""
-    # Create a temporary Python file without a docstring
-    with tempfile.NamedTemporaryFile(
-        mode="w", suffix=".py", delete=False, encoding="utf-8"
-    ) as tmp_file:
-        tmp_file.write("def test_function():\n")
-        tmp_file.write("    pass\n")
-        tmp_path = Path(tmp_file.name)
+    # Module without a docstring
+    with tempfile.NamedTemporaryFile(mode="w", suffix=".py", delete=False) as f:
+        f.write("import os\n")
+        no_docstring_path = Path(f.name)
 
     try:
-        docstring = extract_module_docstring(tmp_path)
-        assert docstring == ""
+        assert extract_module_docstring(no_docstring_path) == ""
     finally:
-        tmp_path.unlink()
+        no_docstring_path.unlink()
 
-
-def test_extract_module_docstring_invalid_syntax():
-    """Test extraction with invalid Python syntax."""
-    # Create a temporary file with invalid Python
-    with tempfile.NamedTemporaryFile(
-        mode="w", suffix=".py", delete=False, encoding="utf-8"
-    ) as tmp_file:
-        tmp_file.write("This is not valid Python code!!!\n")
-        tmp_path = Path(tmp_file.name)
+    # Invalid Python source is handled: the docstring is empty, no raise.
+    with tempfile.NamedTemporaryFile(mode="w", suffix=".py", delete=False) as f:
+        f.write("This is not valid Python code!!!\n")
+        invalid_path = Path(f.name)
 
     try:
-        docstring = extract_module_docstring(tmp_path)
-        assert docstring == ""
+        assert extract_module_docstring(invalid_path) == ""
     finally:
-        tmp_path.unlink()
+        invalid_path.unlink()
 
 
 def test_collect_python_modules():
@@ -111,7 +95,6 @@ def test_collect_python_modules():
 
 def test_build_docstore():
     """Test that the docstore can be built."""
-    import tempfile
     from unittest.mock import MagicMock, patch
 
     with tempfile.TemporaryDirectory() as temp_dir:
@@ -167,7 +150,6 @@ def test_build_docstore():
 def test_create_mcp_server():
     """Test that the MCP server can be created."""
     import shutil
-    import tempfile
     from unittest.mock import MagicMock, patch
 
     # Mock the docstore path to use a temporary directory

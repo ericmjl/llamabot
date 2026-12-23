@@ -6,8 +6,8 @@ from llamabot.components.messages import user, assistant
 from llamabot.components.chat_memory.storage import append_linear, append_with_threading
 
 
-def test_append_linear_empty_graph():
-    """Test appending to empty graph."""
+def test_append_linear_chains_nodes():
+    """append_linear starts a chain on an empty graph and extends an existing one."""
     graph = nx.DiGraph()
     human_msg = user("Hello")
     assistant_msg = assistant("Hi there!")
@@ -19,35 +19,16 @@ def test_append_linear_empty_graph():
     assert graph.nodes[1]["node"].parent_id is None  # Root node
     assert graph.nodes[2]["node"].message == assistant_msg
     assert graph.nodes[2]["node"].parent_id == 1
-
-    # Check edges
     assert graph.has_edge(1, 2)
 
-
-def test_append_linear_existing_graph():
-    """Test appending to existing graph."""
-    graph = nx.DiGraph()
-
-    # Add existing conversation: H1 -> A1
-    h1 = user("Hello")
-    a1 = assistant("Hi there!")
-    graph.add_node(1, node=Mock(message=h1, parent_id=None))
-    graph.add_node(2, node=Mock(message=a1, parent_id=1))
-    graph.add_edge(1, 2)
-
-    # Append new conversation turn
+    # Appending again continues the chain from the last assistant node.
     h2 = user("How are you?")
     a2 = assistant("I'm doing well!")
-
     append_linear(graph, h2, a2, next_node_id=3)
 
     assert len(graph.nodes()) == 4
-    assert graph.nodes[3]["node"].message == h2
-    assert graph.nodes[3]["node"].parent_id == 2  # Should connect to A1
-    assert graph.nodes[4]["node"].message == a2
+    assert graph.nodes[3]["node"].parent_id == 2
     assert graph.nodes[4]["node"].parent_id == 3
-
-    # Check edges
     assert graph.has_edge(2, 3)  # A1 -> H2
     assert graph.has_edge(3, 4)  # H2 -> A2
 

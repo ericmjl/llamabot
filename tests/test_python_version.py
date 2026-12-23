@@ -19,8 +19,8 @@ def load_pyproject() -> dict:
     return tomllib.loads(PYPROJECT_PATH.read_text(encoding="utf-8"))
 
 
-def test_requires_python_follows_two_minors_behind_policy() -> None:
-    """Package metadata must allow 3.13–3.14.
+def test_pyproject_targets_supported_python_minors() -> None:
+    """Packaging metadata, tool targets, and pixi envs must track the 3.13-3.14 window.
 
     The floor is latest CPython (3.15) minus two minors. The ceiling is
     ``<3.15`` because litellm 1.82.6 depends on fastuuid, whose PyO3 0.26
@@ -28,48 +28,30 @@ def test_requires_python_follows_two_minors_behind_policy() -> None:
     """
     project = load_pyproject()["project"]
     assert project["requires-python"] == SUPPORTED_PYTHON
-
-
-def test_classifiers_list_supported_python_minors() -> None:
-    """PyPI classifiers must name 3.13–3.14 and omit dropped versions."""
-    classifiers = load_pyproject()["project"]["classifiers"]
     for minor in SUPPORTED_MINORS:
-        assert f"Programming Language :: Python :: {minor}" in classifiers
+        assert f"Programming Language :: Python :: {minor}" in project["classifiers"]
     for minor in DROPPED_MINORS:
-        assert f"Programming Language :: Python :: {minor}" not in classifiers
+        assert (
+            f"Programming Language :: Python :: {minor}" not in project["classifiers"]
+        )
 
-
-def test_black_ruff_mypy_target_the_new_floor() -> None:
-    """Formatters and type checkers must target Python 3.13."""
     tools = load_pyproject()["tool"]
     assert tools["black"]["target-version"] == ["py313"]
     assert tools["ruff"]["target-version"] == "py313"
     assert tools["mypy"]["python_version"] == "3.13"
 
-
-def test_pixi_omits_intel_mac_because_torch_has_no_osx64_wheels() -> None:
-    """Pixi workspace platforms must not include osx-64.
-
-    Torch no longer publishes Intel Mac wheels, and every pixi environment
-    installs llamabot[rag], which depends on sentence-transformers -> torch.
-    """
-    platforms = load_pyproject()["tool"]["pixi"]["workspace"]["platforms"]
-    assert "osx-64" not in platforms
-    assert "osx-arm64" in platforms
-    assert "linux-64" in platforms
-
-
-def test_pixi_pins_python_313_and_314_environments() -> None:
-    """Pixi must constrain Python and expose per-minor test environments."""
-    pixi = load_pyproject()["tool"]["pixi"]
-    assert pixi["dependencies"]["python"] == SUPPORTED_PYTHON
-    assert pixi["feature"]["py313"]["dependencies"]["python"] == "3.13.*"
-    assert pixi["feature"]["py314"]["dependencies"]["python"] == "3.14.*"
-    assert "py315" not in pixi["feature"]
-    environments = pixi["environments"]
-    assert "py313" in environments
-    assert "py314" in environments
-    assert "py315" not in environments
+    # Pixi omits osx-64 because torch has no Intel Mac wheels, and pins the
+    # two supported minors as test environments.
+    assert "osx-64" not in tools["pixi"]["workspace"]["platforms"]
+    assert "osx-arm64" in tools["pixi"]["workspace"]["platforms"]
+    assert "linux-64" in tools["pixi"]["workspace"]["platforms"]
+    assert tools["pixi"]["dependencies"]["python"] == SUPPORTED_PYTHON
+    assert tools["pixi"]["feature"]["py313"]["dependencies"]["python"] == "3.13.*"
+    assert tools["pixi"]["feature"]["py314"]["dependencies"]["python"] == "3.14.*"
+    assert "py315" not in tools["pixi"]["feature"]
+    assert "py313" in tools["pixi"]["environments"]
+    assert "py314" in tools["pixi"]["environments"]
+    assert "py315" not in tools["pixi"]["environments"]
 
 
 def test_pr_tests_matrix_covers_supported_minors() -> None:

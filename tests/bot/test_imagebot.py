@@ -30,8 +30,8 @@ def image_response(
     return SimpleNamespace(data=[SimpleNamespace(url=url, b64_json=b64_json)])
 
 
-def test_initialization_defaults():
-    """Test the initialization of the ImageBot class with default parameters."""
+def test_initialization_defaults_and_custom():
+    """ImageBot defaults are sensible and custom parameters override them."""
     bot = ImageBot()
     assert bot.model == "openai/gpt-image-2.6-sunburst"
     assert bot.size == "1024x1024"
@@ -45,10 +45,7 @@ def test_initialization_defaults():
     assert bot.timeout == 600
     assert bot.image_generation_kwargs == {}
 
-
-def test_initialization_custom():
-    """Test the initialization of the ImageBot class with custom parameters."""
-    bot = ImageBot(
+    custom = ImageBot(
         model="custom-model",
         size="800x800",
         quality="standard",
@@ -60,23 +57,23 @@ def test_initialization_custom():
         timeout=30,
         style="cinematic photography, golden-hour lighting",
     )
-    assert bot.model == "custom-model"
-    assert bot.size == "800x800"
-    assert bot.quality == "standard"
-    assert bot.n == 2
-    assert bot.response_format == "b64_json"
-    assert bot.api_key == "test-api-key"
-    assert bot.api_base == "https://example.com"
-    assert bot.api_version == "2024-02-01"
-    assert bot.timeout == 30
-    assert bot.style == "cinematic photography, golden-hour lighting"
-    assert bot.image_generation_kwargs == {}
+    assert custom.model == "custom-model"
+    assert custom.size == "800x800"
+    assert custom.quality == "standard"
+    assert custom.n == 2
+    assert custom.response_format == "b64_json"
+    assert custom.api_key == "test-api-key"
+    assert custom.api_base == "https://example.com"
+    assert custom.api_version == "2024-02-01"
+    assert custom.timeout == 30
+    assert custom.style == "cinematic photography, golden-hour lighting"
+    assert custom.image_generation_kwargs == {}
 
 
-def test_call_returns_image_reference(mocker):
-    """Test that ImageBot.__call__ returns an ImageReference."""
+def test_call_default_path_returns_image_and_forwards_prompt_unchanged(mocker):
+    """A default call returns an ImageReference and forwards the prompt untouched."""
     mocker.patch("llamabot.bot.imagebot.is_running_in_jupyter", return_value=False)
-    mocker.patch(
+    image_generation = mocker.patch(
         "litellm.image_generation",
         return_value=image_response(),
     )
@@ -86,10 +83,17 @@ def test_call_returns_image_reference(mocker):
 
     assert isinstance(result, ImageReference)
     assert result == "http://image.url"
+    image_generation.assert_called_once_with(
+        model="openai/gpt-image-2.6-sunburst",
+        prompt="test prompt",
+        size="1024x1024",
+        n=1,
+        timeout=600,
+    )
 
 
 def test_call_forwards_litellm_provider_kwargs(mocker):
-    """Test that provider-specific LiteLLM kwargs are forwarded."""
+    """Provider-specific LiteLLM kwargs are forwarded to image_generation."""
     mocker.patch("llamabot.bot.imagebot.is_running_in_jupyter", return_value=False)
     image_generation = mocker.patch(
         "litellm.image_generation",
@@ -175,26 +179,6 @@ def test_call_prepends_style_to_prompt(mocker):
     )
 
 
-def test_call_without_style_passes_prompt_unchanged(mocker):
-    """Test that prompts are passed through unchanged when no style is set."""
-    mocker.patch("llamabot.bot.imagebot.is_running_in_jupyter", return_value=False)
-    image_generation = mocker.patch(
-        "litellm.image_generation",
-        return_value=image_response(),
-    )
-
-    bot = ImageBot()
-    bot("test prompt")
-
-    image_generation.assert_called_once_with(
-        model="openai/gpt-image-2.6-sunburst",
-        prompt="test prompt",
-        size="1024x1024",
-        n=1,
-        timeout=600,
-    )
-
-
 def test_default_generation_kwargs_omit_unsupported_gpt_image_params():
     """Test that the default model is prefixed and omits GPT Image-unsupported params.
 
@@ -227,7 +211,7 @@ def test_call_raises_when_litellm_returns_no_images(mocker):
 
 
 def test_call_routes_ollama_models_to_native_api(mocker):
-    """Test that Ollama image models are routed to /api/generate."""
+    """Ollama models hit /api/generate; a response with no image raises."""
     mocker.patch("llamabot.bot.imagebot.is_running_in_jupyter", return_value=False)
     litellm_image_generation = mocker.patch("litellm.image_generation")
     encoded_image = base64.b64encode(b"ollama_image_data").decode("utf-8")
@@ -260,59 +244,43 @@ def test_call_routes_ollama_models_to_native_api(mocker):
     mock_post_response.raise_for_status.assert_called_once_with()
     litellm_image_generation.assert_not_called()
 
-
-def test_ollama_route_raises_when_response_has_no_image(mocker):
-    """Test that Ollama routing raises when /api/generate has no image field."""
-    mocker.patch("llamabot.bot.imagebot.is_running_in_jupyter", return_value=False)
-    mock_post_response = mocker.MagicMock()
-    mock_post_response.json.return_value = {"response": "done", "done": True}
-    mocker.patch("httpx.post", return_value=mock_post_response)
-
-    bot = ImageBot(model="ollama/x/flux2-klein:4b-bf16")
-
+    no_image_response = mocker.MagicMock()
+    no_image_response.json.return_value = {"response": "done", "done": True}
+    mocker.patch("httpx.post", return_value=no_image_response)
     with pytest.raises(ValueError, match="No image field returned by Ollama"):
         bot("test prompt")
 
 
-def test_image_reference_html_for_url():
-    """Test that image references provide a renderable HTML representation."""
+def test_image_reference_html_renders_urls_and_data_uris():
+    """ImageReference renders HTML for both URL and data-URI references."""
     reference = ImageReference("http://example.com/image.png")
 
     assert str(reference) == "http://example.com/image.png"
     assert "img" in reference._repr_html_()
     assert 'src="http://example.com/image.png"' in reference._repr_html_()
 
-
-def test_image_reference_html_for_data_uri():
-    """Test that base64 image references can render via HTML representation."""
     encoded_image = base64.b64encode(b"image_data").decode("utf-8")
-    reference = ImageReference(f"data:image/png;base64,{encoded_image}")
+    data_uri_reference = ImageReference(f"data:image/png;base64,{encoded_image}")
+    assert data_uri_reference.is_data_uri()
+    assert "data:image/png;base64" in data_uri_reference._repr_html_()
 
-    assert reference.is_data_uri()
-    assert "data:image/png;base64" in reference._repr_html_()
 
-
-def test_image_reference_to_bytes_from_data_uri():
-    """Test that to_bytes decodes base64 from a data URI."""
+def test_image_reference_to_bytes_from_data_uri_and_url(mocker):
+    """to_bytes decodes base64 data URIs and downloads URL references."""
     raw = b"image_data"
     encoded_image = base64.b64encode(raw).decode("utf-8")
-    reference = ImageReference(f"data:image/png;base64,{encoded_image}")
+    data_uri_reference = ImageReference(f"data:image/png;base64,{encoded_image}")
+    assert data_uri_reference.to_bytes() == raw
 
-    assert reference.to_bytes() == raw
-
-
-def test_image_reference_to_bytes_from_url(mocker):
-    """Test that to_bytes downloads from a URL."""
     mock_response = mocker.MagicMock()
     mock_response.content = b"downloaded_image"
     mocker.patch("httpx.get", return_value=mock_response)
+    url_reference = ImageReference("http://example.com/image.png")
+    assert url_reference.to_bytes() == b"downloaded_image"
 
-    reference = ImageReference("http://example.com/image.png")
-    assert reference.to_bytes() == b"downloaded_image"
 
-
-def test_image_reference_save_writes_file(tmp_path):
-    """Test that save writes the image bytes to disk."""
+def test_image_reference_save_writes_file_and_returns_path(tmp_path):
+    """save writes the image bytes to disk and returns the destination path."""
     img = Image.new("RGB", (10, 10), color="red")
     buffer = BytesIO()
     img.save(buffer, format="PNG")
@@ -325,16 +293,3 @@ def test_image_reference_save_writes_file(tmp_path):
 
     assert result == dest
     assert dest.read_bytes() == raw
-
-
-def test_image_reference_save_returns_path(tmp_path):
-    """Test that save returns a Path object for chaining."""
-    img = Image.new("RGB", (10, 10), color="blue")
-    buffer = BytesIO()
-    img.save(buffer, format="PNG")
-    raw = buffer.getvalue()
-    encoded_image = base64.b64encode(raw).decode("utf-8")
-    reference = ImageReference(f"data:image/png;base64,{encoded_image}")
-
-    dest = tmp_path / "chain.png"
-    assert reference.save(dest) == dest
