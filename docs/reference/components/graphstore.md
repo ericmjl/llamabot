@@ -58,6 +58,16 @@ Each store uses `CREATE GRAPH {name} ANY` plus a typed `Entity` node table
 and `Relation` rel table so extracted labels need no extra schema while
 vector search still has a `FLOAT[n]` embedding column.
 
+For faster rebuilds, pass `embed_many`, a callable that accepts a list of
+texts and returns one embedding per text in the same order. It must use the
+same model and dimensions as `embedder`, which remains responsible for query
+embeddings and relation endpoint stubs. Each nonempty graph's listed entities
+are embedded in one batch; without `embed_many`, entities are embedded one at a
+time.
+
+In Cypher queries, avoid returning a property with an alias matching a node
+variable, such as `RETURN a.name AS a ORDER BY a`; use a distinct alias instead.
+
 ## NetworkXGraphStore
 
 In-memory `networkx.MultiDiGraph`. Same retrieve semantics. `query` raises
