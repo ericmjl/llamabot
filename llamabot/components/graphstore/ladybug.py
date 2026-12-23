@@ -25,6 +25,28 @@ from llamabot.components.graphstore.store import (
     reciprocal_rank_fusion,
 )
 
+DROPPABLE_INDEX_TYPES = {"HNSW", "FTS"}
+
+
+def stale_native_index_rows(index_rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Filter ``SHOW_INDEXES`` rows down to indexes Ladybug cannot load.
+
+    Ladybug 0.23.1 persists HNSW/FTS indexes on disk, but after close/reopen
+    ``SHOW_INDEXES`` reports ``extension_loaded=False`` for them even when the
+    VECTOR/FTS extensions are LOADed. Every insert into an indexed table then
+    fails at bind time, so a stale index is dead weight that blocks writes.
+    The store drops such indexes when it opens.
+
+    :param index_rows: Rows from ``CALL SHOW_INDEXES() RETURN *``.
+    :return: Rows whose extension is not loaded and whose type we can drop.
+    """
+    return [
+        row
+        for row in index_rows
+        if not row.get("extension_loaded")
+        and str(row.get("index_type") or "").upper() in DROPPABLE_INDEX_TYPES
+    ]
+
 
 class LadybugGraphStore(AbstractGraphStore):
     """On-disk graph store backed by embedded LadybugDB.
@@ -177,7 +199,9 @@ class LadybugGraphStore(AbstractGraphStore):
 
         Native Ladybug vector/FTS indexes are not created. On Ladybug 0.23.1
         those indexes survive close/reopen but cannot be used for inserts
-        after LOAD, so retrieve ranks embeddings in Python instead.
+        after LOAD, so retrieve ranks embeddings in Python instead. Indexes
+        left behind by older versions of this store are dropped on open so
+        writes keep working.
         """
         self.load_extensions()
         if self.graph_name not in self.graph_names():
@@ -205,6 +229,7 @@ class LadybugGraphStore(AbstractGraphStore):
             """
         )
         self.ensure_embedding_dim()
+        self.drop_stale_native_indexes()
 
     def stored_embedding_dim(self) -> int | None:
         """Return the Entity.embedding array width stored on disk.
@@ -260,6 +285,46 @@ class LadybugGraphStore(AbstractGraphStore):
             if name == index_name:
                 return bool(row.get("extension_loaded"))
         return False
+
+    def drop_stale_native_indexes(self) -> None:
+        """Drop persisted native indexes that Ladybug cannot load after reopen.
+
+        A stale HNSW/FTS index blocks every insert into its table at bind
+        time, so it is dropped on open instead of leaving the store
+        writable-only-in-a-fresh-process. Only HNSW/FTS indexes are touched;
+        Ladybug names their types ``HNSW`` and ``FTS``.
+
+        On Ladybug 0.23.1 the drop itself fails for indexes inside named
+        graphs: the drop procedures read the index config, which was not
+        restored after reopen. This then raises the error below so the
+        problem surfaces at open with recovery steps, not as a cryptic
+        failure on the first append.
+
+        :raises RuntimeError: When a stale index cannot be dropped. The store
+            is then readable but not writable; ``reset()`` or deleting the
+            database file recovers it.
+        """
+        stale = stale_native_index_rows(self.index_rows())
+        for row in stale:
+            table = str(row.get("table_name") or "")
+            name = str(row.get("index_name") or "")
+            index_type = str(row.get("index_type") or "").upper()
+            if index_type == "HNSW":
+                statement = (
+                    f"CALL DROP_VECTOR_INDEX('{table}', '{name}', "
+                    "skip_if_not_exists := true)"
+                )
+            else:
+                statement = f"CALL DROP_FTS_INDEX('{table}', '{name}')"
+            try:
+                self.execute(statement)
+            except Exception as exc:
+                raise RuntimeError(
+                    f"Ladybug cannot load or drop the stale {index_type} index "
+                    f"{name!r} on table {table!r}; inserts into that table "
+                    "fail while the index exists. Call reset() on this store "
+                    "or delete the database file to recover."
+                ) from exc
 
     def upsert_entity(self, entity: Entity) -> None:
         """Insert or replace one entity node.

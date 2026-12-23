@@ -44,6 +44,8 @@
 
 - [x] **GRAPH-LB-005**: Where Ladybug vector or FTS extensions are unavailable, `retrieve` shall still rank stored embeddings in Python and match query tokens against entity text.
 
+- [x] **GRAPH-LB-007**: When the database contains an HNSW or FTS index whose `extension_loaded` flag is false at construction, the store shall drop that index so inserts into the indexed table keep working, and shall raise a clear error when the drop itself fails.
+
 ## Extractor
 
 - [x] **GRAPH-EXT-001**: `extract_graph(text, model_name=...)` shall return an `ExtractedGraph` by calling `StructuredBot` with `pydantic_model=ExtractedGraph`.
