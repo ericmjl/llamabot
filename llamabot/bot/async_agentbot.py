@@ -28,8 +28,8 @@ except ImportError as e:  # @spec IMP-BND-006
         "Install it with `pip install llamabot[agent]`."
     ) from e
 
-from llamabot.bot.agentbot import _validate_tools
-from llamabot.components.pocketflow import DecideNode
+from llamabot.bot.agentbot import _validate_tools, reset_turn_state
+from llamabot.components.pocketflow import DECIDE_NODE_ACTION, DecideNode
 from llamabot.components.tools import DEFAULT_TOOLS
 from llamabot.mcp.manager import MCPClientManager
 from llamabot.mcp.specs import MCPIntegrationOptions, MCPServerConfig
@@ -185,11 +185,10 @@ class AsyncAgentBot:
             tool_name = _tool_routing_name(tool_node)
             async_tool = AsyncFuncNode(tool_node)
             async_decide - tool_name >> async_tool
-            if (
-                hasattr(tool_node, "loopback_name")
-                and tool_node.loopback_name is not None
-            ):
-                async_tool - tool_node.loopback_name >> async_decide
+            loopback = getattr(tool_node, "loopback_name", None) or DECIDE_NODE_ACTION
+            async_tool - loopback >> async_decide
+
+        async_decide - DECIDE_NODE_ACTION >> async_decide
 
         self.flow = AsyncFlow(start=async_decide)
         self.shared: dict = dict(memory=[], globals_dict={})
@@ -217,6 +216,8 @@ class AsyncAgentBot:
         if not hasattr(self, "shared") or self.shared is None:
             self.shared = dict(memory=[], globals_dict={})
 
+        reset_turn_state(self.shared)
+
         if "memory" not in self.shared:
             self.shared["memory"] = []
         self.shared["memory"].append(query)
@@ -228,9 +229,6 @@ class AsyncAgentBot:
 
         if "globals_dict" not in self.shared:
             self.shared["globals_dict"] = {}
-
-        if "iteration_count" not in self.shared:
-            self.shared["iteration_count"] = 0
 
         operation_name = get_caller_variable_name(self)
         if operation_name is None:

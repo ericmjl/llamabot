@@ -138,6 +138,23 @@ class ToolBot(SimpleBot):
         self.name_to_tool_map = {f.__name__: f for f in all_tools}
         self.chat_memory = chat_memory or ChatMemory()
 
+    def lookup_tool(self, name: str):
+        """Return the tool named *name*, or an error message if it is unknown.
+
+        ``name_to_tool_map.get(name)`` returns ``None`` for missing names, which
+        used to silently end an agent run. This method returns a string the
+        model can read, listing the tools that are actually registered.
+
+        :param name: Tool name chosen by the model.
+        :return: The tool callable, or an error string if *name* is unknown.
+        """
+        from llamabot.components.tools import format_unknown_tool_error
+
+        mapped = self.name_to_tool_map.get(name)
+        if mapped is None:
+            return format_unknown_tool_error(name, list(self.name_to_tool_map))
+        return mapped
+
     def close_mcp(self) -> None:
         """Close MCP sessions opened via ``mcp_servers``."""
         if self._mcp_manager is not None:
