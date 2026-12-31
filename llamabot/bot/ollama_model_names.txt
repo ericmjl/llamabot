@@ -1,3 +1,4 @@
+kimi-k3.2-flash
 muse-glimmer-1.5
 mistral-5-flash
 mistral-5-nano
