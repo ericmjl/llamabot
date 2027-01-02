@@ -50,3 +50,31 @@ async def test_arun_awaits_flow_run_async() -> None:
 
     result = await bot.arun("ping")
     assert result == "mocked"
+
+
+@pytest.mark.asyncio
+async def test_arun_resets_per_turn_state() -> None:
+    """AsyncAgentBot.arun resets iteration counters and queued calls per query."""
+    bot = AsyncAgentBot(tools=[demo_echo])
+    bot.shared["iteration_count"] = 12
+    bot.shared["_force_terminate"] = True
+    bot.shared["pending_tool_calls"] = [{"name": "stale", "arguments": "{}"}]
+
+    async def fake_run_async(shared: dict) -> object:
+        """Capture shared state then finish.
+
+        :param shared: PocketFlow shared store.
+        :return: ``None``.
+        """
+        shared["captured_iteration_count"] = shared["iteration_count"]
+        shared["captured_force"] = shared["_force_terminate"]
+        shared["captured_queue"] = list(shared["pending_tool_calls"])
+        shared["result"] = "ok"
+        return None
+
+    bot.flow.run_async = fake_run_async  # type: ignore[method-assign]
+    result = await bot.arun("next query")
+    assert result == "ok"
+    assert bot.shared["captured_iteration_count"] == 0
+    assert bot.shared["captured_force"] is False
+    assert bot.shared["captured_queue"] == []

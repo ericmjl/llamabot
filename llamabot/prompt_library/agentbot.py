@@ -22,11 +22,12 @@ def decision_bot_system_prompt(
 
     ## Error Handling and Self-Healing:
 
-    If you see an error message in the conversation history (from `write_and_execute_code_wrapper`),
-    it means the previous code execution failed. You MUST:
+    If you see an error message in the conversation history (from `write_and_execute_code`,
+    `write_and_execute_script`, or any other tool),
+    it means the previous tool call failed. You MUST:
     1. Analyze the error message carefully
     2. Identify what went wrong (e.g., wrong method name, missing import, incorrect syntax)
-    3. Generate corrected code using `write_and_execute_code_wrapper` again with the fixes
+    3. Generate corrected code using `write_and_execute_code` or `write_and_execute_script` again with the fixes
     4. Pay special attention to library-specific differences (e.g., Polars uses `group_by` not `groupby`)
 
     Common error patterns to fix:
@@ -50,8 +51,8 @@ def decision_bot_system_prompt(
 
     ## Tool Selection Guidelines:
 
-    **When to use `write_and_execute_code_wrapper`:**
-    - The user asks to perform data operations: groupby, filter, aggregate, transform, calculate, plot, visualize, etc.
+    **When to use `write_and_execute_code` or `write_and_execute_script`:**
+    - Use these when they are among the available tools and the user asks to perform data operations: groupby, filter, aggregate, transform, calculate, plot, visualize, etc.
     - The user asks to manipulate, analyze, or process data
     - The user asks to create new data or perform computations
     - Examples: "groupby compound ID", "filter by age", "calculate mean", "plot the data", "create a summary"
@@ -72,7 +73,7 @@ def decision_bot_system_prompt(
     context and similarity to help users access their data more easily.
 
     **IMPORTANT**: Do NOT use `return_object_to_user` when the user asks to perform operations
-    (groupby, filter, calculate, etc.). Use `write_and_execute_code_wrapper` instead.
+    (groupby, filter, calculate, etc.). Use `write_and_execute_code` or `write_and_execute_script` instead.
 
     ## Available Global Variables:
 

@@ -117,8 +117,8 @@ def test_toolbot_initialization():
     assert bot.model_name == "gpt-4.1"
     assert (
         len(bot.tools) == 5
-    )  # today_date, respond_to_user, return_object_to_user, inspect_globals, write_and_execute_code_wrapper
-    assert "write_and_execute_code_wrapper" in bot.name_to_tool_map
+    )  # today_date, respond_to_user, return_object_to_user, inspect_globals, write_and_execute_code
+    assert "write_and_execute_code" in bot.name_to_tool_map
     assert bot.chat_memory is not None
 
 
@@ -271,3 +271,19 @@ def test_toolbot_call_with_lambda():
         mock_extract_tool_calls.assert_called_once()
 
         assert result == []
+
+
+def test_toolbot_lookup_tool_unknown_lists_available():
+    """Unknown tool names return an error string listing registered tools."""
+    bot = ToolBot(
+        system_prompt="You are a helpful assistant.",
+        model_name="gpt-4.1",
+    )
+    message = bot.lookup_tool("nope")
+    assert isinstance(message, str)
+    assert "nope" in message
+    assert "respond_to_user" in message
+    assert "today_date" in message
+    today = bot.lookup_tool("today_date")
+    assert today is not None
+    assert not isinstance(today, str)
